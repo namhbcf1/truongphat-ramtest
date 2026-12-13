@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -11,15 +10,17 @@ using Microsoft.Win32;
 namespace RamTestPro
 {
     /// <summary>
-    /// Sends crash & error telemetry to truongphatdpi-reports.bangachieu2.workers.dev/v1/events
-    /// conforming strictly to the worker's `telemDetail` validation contract (HTTP 204).
+    /// Sends crash, engine error, and RAM/WHEA fault reports to the dedicated Cloudflare Worker
+    /// (https://ramtestpro-reports.bangachieu2.workers.dev/v1/events).
+    /// Disable with RAMTESTPRO_NO_TELEMETRY=1.
     /// </summary>
     public static class DiagnosticsReporter
     {
-        public const string CollectorUrl = "https://truongphatdpi-reports.bangachieu2.workers.dev/v1/events";
-        public const string AppVersion = "1.0.1";
+        public const string CollectorUrl = "https://ramtestpro-reports.bangachieu2.workers.dev/v1/events";
+        public const string DashboardUrl = "https://ramtestpro-reports.bangachieu2.workers.dev/";
+        public const string AppVersion = "1.0.2";
 
-        private static int _osBuild = -1;
+        private static int _osBuild = 0;
         private static string _model;
         private static string _board;
         private static string _cpu;
@@ -36,7 +37,6 @@ namespace RamTestPro
             if (_specsLoaded) return;
             _specsLoaded = true;
 
-            _osBuild = 0;
             try
             {
                 using (var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
@@ -60,13 +60,13 @@ namespace RamTestPro
             string ramType = sticks.Count > 0 ? sticks[0].MemoryType : "RAM";
             int speed = sticks.Count > 0 ? sticks[0].SpeedMHz : 0;
             string ramRaw = speed > 0
-                ? string.Format("{0:0}GB {1} {2}", Math.Round(mem.TotalGB), ramType, speed)
+                ? string.Format("{0:0}GB {1} {2}MT/s", Math.Round(mem.TotalGB), ramType, speed)
                 : string.Format("{0:0}GB {1}", Math.Round(mem.TotalGB), ramType);
 
-            _model = SanitizeModel(string.IsNullOrWhiteSpace(sysProd) ? "RamTestPro PC" : "RamTestPro " + sysProd);
-            _board = SanitizeSpec(string.IsNullOrWhiteSpace(boardProd) ? "RamTestPro" : boardProd, 64, "RamTestPro");
-            _cpu = SanitizeSpec(machine.CpuName, 64, "Unknown CPU");
-            _ram = SanitizeSpec(ramRaw, 24, "Unknown RAM");
+            _model = CleanText(string.IsNullOrWhiteSpace(sysProd) ? "Windows PC" : sysProd, 64, "Windows PC");
+            _board = CleanText(string.IsNullOrWhiteSpace(boardProd) ? "Unknown" : boardProd, 64, "Unknown");
+            _cpu = CleanText(machine.CpuName, 80, "Unknown CPU");
+            _ram = CleanText(ramRaw, 48, "Unknown RAM");
         }
 
         private static string ReadReg(string subKey, string valueName)
@@ -79,31 +79,11 @@ namespace RamTestPro
             catch { return ""; }
         }
 
-        // Model regex on worker: ^[a-zA-Z0-9 ._()-]{1,48}$ and no 8 consecutive digits
-        private static string SanitizeModel(string raw)
-        {
-            string s = Regex.Replace(raw ?? "", @"[^a-zA-Z0-9 ._()-]", " ");
-            s = Regex.Replace(s, @"\d{8,}", "");
-            s = Regex.Replace(s, @"\s+", " ").Trim();
-            if (s.Length > 48) s = s.Substring(0, 48).Trim();
-            return string.IsNullOrEmpty(s) ? "RamTestPro PC" : s;
-        }
-
-        // Spec regex on worker: ^[a-zA-Z0-9 ._()+/-]{1,max}$ and no 8 consecutive digits
-        private static string SanitizeSpec(string raw, int maxLen, string fallback)
-        {
-            string s = Regex.Replace(raw ?? "", @"[^a-zA-Z0-9 ._()+/-]", " ");
-            s = Regex.Replace(s, @"\d{8,}", "");
-            s = Regex.Replace(s, @"\s+", " ").Trim();
-            if (s.Length > maxLen) s = s.Substring(0, maxLen).Trim();
-            return string.IsNullOrEmpty(s) ? fallback : s;
-        }
-
-        private static string SanitizeDetail(string raw)
+        private static string CleanText(string raw, int maxLen, string fallback)
         {
             string s = Regex.Replace(raw ?? "", @"[\x00-\x08\x0b\x0c\x0e-\x1f\r\n]+", " ").Trim();
-            if (s.Length > 235) s = s.Substring(0, 235);
-            return s;
+            if (s.Length > maxLen) s = s.Substring(0, maxLen).Trim();
+            return string.IsNullOrEmpty(s) ? fallback : s;
         }
 
         private static string JsonEscape(string s)
@@ -121,11 +101,16 @@ namespace RamTestPro
             return sb.ToString();
         }
 
-        /// <summary>
-        /// Valid codes accepted by worker: panic, startup, admin, engine_start, engine_exit,
-        /// update_check, update_download, update_apply, test.
-        /// </summary>
-        public static bool SendSync(string code, string detail, int lineNumber, out string statusMessage)
+        public static bool SendSync(
+            string code,
+            string detail,
+            int lineNumber,
+            out string statusMessage,
+            string chipLanes = "",
+            long ramErrors = 0,
+            int wheaErrors = 0,
+            int healthScore = 100,
+            bool aweActive = false)
         {
             statusMessage = "";
             if (Environment.GetEnvironmentVariable("RAMTESTPRO_NO_TELEMETRY") == "1")
@@ -137,23 +122,31 @@ namespace RamTestPro
             try
             {
                 EnsureSpecs();
-                int safeLine = (code == "panic" && lineNumber > 0 && lineNumber <= 10000000) ? lineNumber : 0;
+                int safeLine = (lineNumber > 0 && lineNumber <= 10000000) ? lineNumber : 0;
                 long unixNow = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
-                string taggedDetail = SanitizeDetail("[RamTestPro] " + (detail ?? ""));
+                long safeRamErr = Math.Max(0L, Math.Min(100000000L, ramErrors));
+                int safeWhea = Math.Max(0, Math.Min(1000000, wheaErrors));
+                int safeHealth = Math.Max(0, Math.Min(100, healthScore));
 
                 string payload = string.Format(
-                    "{{\"at\":{0},\"board\":\"{1}\",\"build\":{2},\"code\":\"{3}\",\"cpu\":\"{4}\",\"cpu_temp\":-1,\"detail\":\"{5}\",\"ec_fw\":\"\",\"fan_mode\":\"ramtest\",\"fan_rpm\":-1,\"gpu\":\"N/A\",\"gpu_temp\":-1,\"id\":\"{6}\",\"line\":{7},\"model\":\"{8}\",\"ram\":\"{9}\",\"ssd\":\"\",\"version\":\"{10}\"}}",
-                    unixNow,
-                    JsonEscape(_board),
-                    _osBuild,
-                    JsonEscape(code),
-                    JsonEscape(_cpu),
-                    JsonEscape(taggedDetail),
+                    "{{\"id\":\"{0}\",\"code\":\"{1}\",\"version\":\"{2}\",\"build\":{3},\"model\":\"{4}\",\"cpu\":\"{5}\",\"ram\":\"{6}\",\"board\":\"{7}\",\"chip_lanes\":\"{8}\",\"ram_errors\":{9},\"whea_errors\":{10},\"health_score\":{11},\"awe_active\":{12},\"cache_bypass\":{13},\"detail\":\"{14}\",\"at\":{15},\"line\":{16}}}",
                     RandomHex32(),
-                    safeLine,
+                    JsonEscape(code),
+                    AppVersion,
+                    _osBuild,
                     JsonEscape(_model),
+                    JsonEscape(_cpu),
                     JsonEscape(_ram),
-                    AppVersion
+                    JsonEscape(_board),
+                    JsonEscape(CleanText(chipLanes, 32, "")),
+                    safeRamErr,
+                    safeWhea,
+                    safeHealth,
+                    aweActive ? 1 : 0,
+                    NativeMemoryOps.IsNativeAvailable ? 1 : 0,
+                    JsonEscape(CleanText(detail, 380, "")),
+                    unixNow,
+                    safeLine
                 );
 
                 var req = (HttpWebRequest)WebRequest.Create(CollectorUrl);
@@ -196,9 +189,25 @@ namespace RamTestPro
                 SendSync(code, detail, lineNumber, out msg);
             });
         }
+
+        public static void ReportRamDiagnosisAsync(FaultDiagnosis diag, WheaErrorSummary whea, bool usedAwe)
+        {
+            if (diag == null) return;
+            int wheaCnt = whea != null ? whea.TotalEvents : 0;
+            if (diag.TotalErrors == 0 && wheaCnt == 0) return;
+
+            var lanes = new List<string>();
+            for (int i = 0; i < 8; i++)
+                if (diag.LaneErrorCounts[i] > 0) lanes.Add("C" + (i + 1));
+
+            string code = diag.TotalErrors > 0 ? "ram_fault" : "whea_fault";
+            string detail = diag.FaultClassification + " | " + diag.Verdict;
+            Task.Run(() =>
+            {
+                string msg;
+                SendSync(code, detail, 0, out msg, string.Join(",", lanes), diag.TotalErrors, wheaCnt, diag.HealthScore, usedAwe);
+            });
+        }
     }
 }
-
-
-
 

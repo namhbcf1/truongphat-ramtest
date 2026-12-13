@@ -14,7 +14,7 @@ Tải file `RamTestPro.exe` mới nhất tại mục **[Releases](https://github
 - **Đo băng thông (`Write / Read / Copy GB/s`) & Độ trễ `Pointer Chasing` (`L1 → L2 → L3 → DRAM`)**.
 - **Cứu RAM hàn Onboard**: xuất script `bcdedit {badmemory}` cách ly các trang PFN hỏng.
 - **Báo cáo HTML / PDF đầy đủ** nhúng sẵn 3 biểu đồ SVG, bảng 12 bài test, SMBIOS Type 17 và WHEA/ECC.
-- **Tự cập nhật qua GitHub Releases** và **tự động gửi báo cáo lỗi** về Cloudflare Worker (`truongphatdpi-reports.bangachieu2.workers.dev`).
+- **Tự cập nhật qua GitHub Releases** và **tự động gửi báo cáo lỗi** về Cloudflare Worker riêng ([ramtestpro-reports.bangachieu2.workers.dev](https://ramtestpro-reports.bangachieu2.workers.dev/)).
 
 ## Tự biên dịch từ mã nguồn (Windows 10/11)
 ```powershell

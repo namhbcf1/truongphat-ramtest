@@ -1,4 +1,4 @@
-name = "ramtestpro-reports"
+﻿name = "ramtestpro-reports"
 main = "worker.mjs"
 compatibility_date = "2026-06-01"
 workers_dev = true
@@ -13,7 +13,7 @@ crons = ["15 18 * * *"]
 [[d1_databases]]
 binding = "DB"
 database_name = "ramtestpro-reports"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "4a004ee2-151c-42b3-b32d-9d5def861bd2"
 
 [[ratelimits]]
 name = "LIMIT"
@@ -24,3 +24,4 @@ simple = { limit = 30, period = 60 }
 type = "Text"
 globs = ["**/*.html"]
 fallthrough = true
+

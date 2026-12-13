@@ -777,10 +777,12 @@ namespace RamTestPro
                 _lastWhea = HardwareInfo.CheckWheaErrorsSince(_testStartTime);
                 _lblPhase.Text = _cts.IsCancellationRequested ? "Đã dừng" : "Hoàn tất";
                 UpdateVisualDiagnostics(false);
+                var finalDiag = _engine.AnalyzeErrors(_lastWhea, _sticks.Count);
+                DiagnosticsReporter.ReportRamDiagnosisAsync(finalDiag, _lastWhea, _engine.LastRunUsedAwe);
             }
             catch (Exception ex)
             {
-                DiagnosticsReporter.ReportAsync("engine_exit", "Test error: " + ex.Message);
+                DiagnosticsReporter.ReportAsync("engine_error", "Test error: " + ex.Message);
                 MessageBox.Show("Lỗi khi chạy kiểm tra: " + ex.Message, "RamTest Pro", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally

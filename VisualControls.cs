@@ -1,0 +1,548 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Windows.Forms;
+
+namespace RamTestPro
+{
+    public enum RamLayoutMode
+    {
+        X8SingleRank, // 8 chips C1..C8 (1 side)
+        X8DualRank,   // 8 chips Front (Rank 0) + 8 chips Back (Rank 1)
+        X16FourChip,  // 4 chips x16 (LPDDR / Onboard / 8GB x16)
+        Ddr5DualSub   // DDR5 Sub-channel A (4 chips) + Sub-channel B (4 chips)
+    }
+
+    public static class Theme
+    {
+        public static readonly Color BgDark = Color.FromArgb(11, 17, 32);
+        public static readonly Color SidebarBg = Color.FromArgb(15, 23, 42);
+        public static readonly Color CardBg = Color.FromArgb(23, 33, 54);
+        public static readonly Color CardBorder = Color.FromArgb(42, 57, 88);
+        public static readonly Color AccentCyan = Color.FromArgb(56, 189, 248);
+        public static readonly Color AccentBlue = Color.FromArgb(59, 130, 246);
+        public static readonly Color AccentGreen = Color.FromArgb(52, 211, 153);
+        public static readonly Color AccentAmber = Color.FromArgb(251, 191, 36);
+        public static readonly Color AccentRed = Color.FromArgb(248, 113, 113);
+        public static readonly Color TextPrimary = Color.FromArgb(241, 245, 249);
+        public static readonly Color TextMuted = Color.FromArgb(148, 163, 184);
+
+        public static GraphicsPath RoundedRect(Rectangle bounds, int radius)
+        {
+            int d = radius * 2;
+            var path = new GraphicsPath();
+            path.AddArc(bounds.X, bounds.Y, d, d, 180, 90);
+            path.AddArc(bounds.Right - d, bounds.Y, d, d, 270, 90);
+            path.AddArc(bounds.Right - d, bounds.Bottom - d, d, d, 0, 90);
+            path.AddArc(bounds.X, bounds.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+    }
+
+    public class RoundedCard : Panel
+    {
+        public int CornerRadius { get; set; }
+        public Color BorderColor { get; set; }
+        public Color FillColor { get; set; }
+
+        public RoundedCard()
+        {
+            DoubleBuffered = true;
+            CornerRadius = 12;
+            BorderColor = Theme.CardBorder;
+            FillColor = Theme.CardBg;
+            BackColor = Color.Transparent;
+            Padding = new Padding(14);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            var rect = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (var path = Theme.RoundedRect(rect, CornerRadius))
+            using (var fill = new SolidBrush(FillColor))
+            using (var pen = new Pen(BorderColor, 1f))
+            {
+                e.Graphics.FillPath(fill, path);
+                e.Graphics.DrawPath(pen, path);
+            }
+            base.OnPaint(e);
+        }
+    }
+
+    public class RadialGauge : Control
+    {
+        private double _value;
+        private string _centerText = "0%";
+        private string _subText = "Sẵn sàng";
+        private Color _ringColor = Theme.AccentCyan;
+
+        public double Value
+        {
+            get { return _value; }
+            set { _value = Math.Max(0, Math.Min(100, value)); Invalidate(); }
+        }
+
+        public string CenterText
+        {
+            get { return _centerText; }
+            set { _centerText = value; Invalidate(); }
+        }
+
+        public string SubText
+        {
+            get { return _subText; }
+            set { _subText = value; Invalidate(); }
+        }
+
+        public Color RingColor
+        {
+            get { return _ringColor; }
+            set { _ringColor = value; Invalidate(); }
+        }
+
+        public RadialGauge()
+        {
+            DoubleBuffered = true;
+            Size = new Size(190, 190);
+            BackColor = Theme.CardBg;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+            int size = Math.Min(Width, Height) - 24;
+            int x = (Width - size) / 2;
+            int y = (Height - size) / 2;
+            var rect = new Rectangle(x, y, size, size);
+
+            using (var bgPen = new Pen(Color.FromArgb(38, 52, 79), 14f))
+            {
+                bgPen.StartCap = LineCap.Round;
+                bgPen.EndCap = LineCap.Round;
+                g.DrawArc(bgPen, rect, 135, 270);
+            }
+
+            float sweep = (float)(270.0 * (_value / 100.0));
+            if (sweep > 0.5f)
+            {
+                using (var glowPen = new Pen(Color.FromArgb(55, _ringColor), 20f))
+                {
+                    glowPen.StartCap = LineCap.Round;
+                    glowPen.EndCap = LineCap.Round;
+                    g.DrawArc(glowPen, rect, 135, sweep);
+                }
+                using (var fgPen = new Pen(_ringColor, 14f))
+                {
+                    fgPen.StartCap = LineCap.Round;
+                    fgPen.EndCap = LineCap.Round;
+                    g.DrawArc(fgPen, rect, 135, sweep);
+                }
+            }
+
+            using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            using (var fBig = new Font("Segoe UI", 22f, FontStyle.Bold))
+            using (var fSub = new Font("Segoe UI", 9.5f))
+            using (var bMain = new SolidBrush(Theme.TextPrimary))
+            using (var bSub = new SolidBrush(Theme.TextMuted))
+            {
+                g.DrawString(_centerText, fBig, bMain, new RectangleF(0, Height * 0.30f, Width, 42), sf);
+                g.DrawString(_subText, fSub, bSub, new RectangleF(8, Height * 0.56f, Width - 16, 32), sf);
+            }
+        }
+    }
+
+    public class LiveBandwidthChart : Control
+    {
+        private readonly List<double> _points = new List<double>();
+        private const int MaxPoints = 90;
+        public string Title { get; set; }
+        public string Unit { get; set; }
+        public Color LineColor { get; set; }
+        public string EmptyText { get; set; }
+
+        public LiveBandwidthChart()
+        {
+            DoubleBuffered = true;
+            Title = "Tốc độ kiểm tra RAM theo thời gian";
+            Unit = "MB/s";
+            LineColor = Theme.AccentCyan;
+            EmptyText = "Bắt đầu test để xem biểu đồ thời gian thực...";
+            BackColor = Theme.CardBg;
+        }
+
+        public void AddPoint(double val)
+        {
+            _points.Add(Math.Max(0, val));
+            if (_points.Count > MaxPoints) _points.RemoveAt(0);
+            Invalidate();
+        }
+
+        public void Clear()
+        {
+            _points.Clear();
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+            var padL = 56; var padR = 16; var padT = 34; var padB = 24;
+            var plot = new Rectangle(padL, padT, Math.Max(10, Width - padL - padR), Math.Max(10, Height - padT - padB));
+
+            using (var fTitle = new Font("Segoe UI", 10f, FontStyle.Bold))
+            using (var bTitle = new SolidBrush(Theme.TextPrimary))
+            {
+                g.DrawString(Title, fTitle, bTitle, 12, 8);
+            }
+
+            double maxVal = Unit == "lỗi/s" ? 10 : 1000;
+            foreach (var p in _points) if (p > maxVal) maxVal = p;
+            maxVal = Unit == "lỗi/s" ? Math.Ceiling(maxVal / 5.0) * 5.0 : Math.Ceiling(maxVal / 500.0) * 500.0;
+
+            using (var gridPen = new Pen(Color.FromArgb(40, 56, 86), 1f))
+            using (var fAxis = new Font("Segoe UI", 8f))
+            using (var bAxis = new SolidBrush(Theme.TextMuted))
+            {
+                for (int i = 0; i <= 4; i++)
+                {
+                    int y = plot.Top + (plot.Height * i) / 4;
+                    g.DrawLine(gridPen, plot.Left, y, plot.Right, y);
+                    double lblVal = maxVal * (4 - i) / 4.0;
+                    g.DrawString(string.Format("{0:0}", lblVal), fAxis, bAxis, 6, y - 7);
+                }
+                g.DrawRectangle(gridPen, plot);
+            }
+
+            if (_points.Count < 2)
+            {
+                using (var fEmpty = new Font("Segoe UI", 9.5f, FontStyle.Italic))
+                using (var bEmpty = new SolidBrush(Theme.TextMuted))
+                using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    g.DrawString(EmptyText, fEmpty, bEmpty, plot, sf);
+                }
+                return;
+            }
+
+            PointF[] pts = new PointF[_points.Count];
+            for (int i = 0; i < _points.Count; i++)
+            {
+                float x = plot.Left + (float)i / (MaxPoints - 1) * plot.Width;
+                float y = plot.Bottom - (float)(_points[i] / maxVal) * plot.Height;
+                pts[i] = new PointF(x, Math.Max(plot.Top, Math.Min(plot.Bottom, y)));
+            }
+
+            using (var areaPath = new GraphicsPath())
+            {
+                areaPath.AddLine(pts[0].X, plot.Bottom, pts[0].X, pts[0].Y);
+                areaPath.AddLines(pts);
+                areaPath.AddLine(pts[pts.Length - 1].X, pts[pts.Length - 1].Y, pts[pts.Length - 1].X, plot.Bottom);
+                areaPath.CloseFigure();
+                using (var grad = new LinearGradientBrush(plot, Color.FromArgb(95, LineColor), Color.FromArgb(5, LineColor), 90f))
+                {
+                    g.FillPath(grad, areaPath);
+                }
+            }
+
+            using (var linePen = new Pen(LineColor, 2.2f))
+            {
+                g.DrawLines(linePen, pts);
+            }
+
+            var last = _points[_points.Count - 1];
+            using (var fVal = new Font("Segoe UI", 9.5f, FontStyle.Bold))
+            using (var bVal = new SolidBrush(LineColor))
+            {
+                string txt = string.Format("Hiện tại: {0:0.0} {1}", last, Unit);
+                var sz = g.MeasureString(txt, fVal);
+                g.DrawString(txt, fVal, bVal, Width - sz.Width - 14, 8);
+            }
+        }
+    }
+
+    public class RamStickPcbPanel : Control
+    {
+        public long[] LaneErrors = new long[8];
+        public bool IsTesting { get; set; }
+        public RamLayoutMode LayoutMode { get; set; }
+        public bool MultiStickAmbiguous { get; set; }
+
+        public RamStickPcbPanel()
+        {
+            DoubleBuffered = true;
+            BackColor = Theme.CardBg;
+            LayoutMode = RamLayoutMode.X8DualRank;
+        }
+
+        public void UpdateLanes(long[] counts, bool testing, bool multiStickAmbiguous)
+        {
+            if (counts != null && counts.Length == 8)
+                Array.Copy(counts, LaneErrors, 8);
+            IsTesting = testing;
+            MultiStickAmbiguous = multiStickAmbiguous;
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+            if (LayoutMode == RamLayoutMode.X8DualRank)
+            {
+                int halfH = (Height - 16) / 2;
+                DrawSinglePcb(g, new Rectangle(14, 6, Width - 28, halfH - 4), "Mặt trước (Rank 0 — Chip C1 → C8)", 8, false, false);
+                DrawSinglePcb(g, new Rectangle(14, halfH + 8, Width - 28, halfH - 4), "Mặt sau (Rank 1 — Cặp DQ đối diện C1B → C8B)", 8, true, false);
+            }
+            else if (LayoutMode == RamLayoutMode.X16FourChip)
+            {
+                DrawSinglePcb(g, new Rectangle(14, 16, Width - 28, Height - 32), "RAM x16 / LPDDR Onboard (4 chip 16-bit: C1 → C4)", 4, false, false);
+            }
+            else if (LayoutMode == RamLayoutMode.Ddr5DualSub)
+            {
+                DrawSinglePcb(g, new Rectangle(14, 16, Width - 28, Height - 32), "DDR5 Dual Sub-Channel (Kênh A: A1–A4 | Kênh B: B1–B4)", 8, false, true);
+            }
+            else
+            {
+                DrawSinglePcb(g, new Rectangle(14, 16, Width - 28, Height - 32), "RAM x8 Single Rank (1 mặt — 8 chip C1 → C8)", 8, false, false);
+            }
+        }
+
+        private void DrawSinglePcb(Graphics g, Rectangle bounds, string title, int chipCount, bool isBackSide, bool isDdr5)
+        {
+            using (var fTitle = new Font("Segoe UI", 9f, FontStyle.Bold))
+            using (var bTitle = new SolidBrush(Theme.TextPrimary))
+            {
+                g.DrawString(title, fTitle, bTitle, bounds.X + 4, bounds.Y);
+            }
+
+            var pcbRect = new Rectangle(bounds.X, bounds.Y + 22, bounds.Width, Math.Max(70, bounds.Height - 24));
+            using (var pcbPath = Theme.RoundedRect(pcbRect, 8))
+            using (var pcbBrush = new LinearGradientBrush(pcbRect, Color.FromArgb(14, 48, 38), Color.FromArgb(10, 32, 26), 90f))
+            using (var pcbPen = new Pen(Color.FromArgb(34, 120, 88), 1.6f))
+            {
+                g.FillPath(pcbBrush, pcbPath);
+                g.DrawPath(pcbPen, pcbPath);
+            }
+
+            // Gold pins
+            int pinCount = Math.Max(32, pcbRect.Width / 9);
+            int notchIndex = (int)(pinCount * 0.56);
+            using (var goldBrush = new SolidBrush(Color.FromArgb(234, 179, 8)))
+            {
+                for (int i = 0; i < pinCount; i++)
+                {
+                    if (Math.Abs(i - notchIndex) <= 1) continue;
+                    int px = pcbRect.X + 10 + i * ((pcbRect.Width - 20) / pinCount);
+                    g.FillRectangle(goldBrush, px, pcbRect.Bottom - 10, 4, 9);
+                }
+            }
+
+            int marginX = 20;
+            int gap = isDdr5 ? 10 : 12;
+            int extraCenterGap = isDdr5 ? 24 : 0;
+            int chipW = (pcbRect.Width - marginX * 2 - gap * (chipCount - 1) - extraCenterGap) / chipCount;
+            int chipH = pcbRect.Height - 26;
+            int chipY = pcbRect.Y + 8;
+
+            using (var fChip = new Font("Segoe UI", 9.5f, FontStyle.Bold))
+            using (var fBits = new Font("Segoe UI", 7.5f))
+            using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            {
+                for (int i = 0; i < chipCount; i++)
+                {
+                    int cx = pcbRect.X + marginX + i * (chipW + gap) + (isDdr5 && i >= 4 ? extraCenterGap : 0);
+                    var chipRect = new Rectangle(cx, chipY, chipW, chipH);
+
+                    long errs = chipCount == 4 ? (LaneErrors[i * 2] + LaneErrors[i * 2 + 1]) : LaneErrors[i];
+                    bool suspect = errs > 0 && (isBackSide || MultiStickAmbiguous);
+
+                    Color chipFill = errs > 0 ? (suspect ? Color.FromArgb(120, 53, 15) : Color.FromArgb(127, 29, 29)) : (IsTesting ? Color.FromArgb(30, 58, 138) : Color.FromArgb(22, 28, 38));
+                    Color chipBorder = errs > 0 ? (suspect ? Theme.AccentAmber : Theme.AccentRed) : (IsTesting ? Theme.AccentCyan : Theme.AccentGreen);
+
+                    using (var cPath = Theme.RoundedRect(chipRect, 5))
+                    using (var cBrush = new SolidBrush(chipFill))
+                    using (var cPen = new Pen(chipBorder, errs > 0 ? 2.2f : 1.4f))
+                    {
+                        g.FillPath(cBrush, cPath);
+                        g.DrawPath(cPen, cPath);
+                    }
+
+                    string name = isDdr5 ? (i < 4 ? "A" + (i + 1) : "B" + (i - 3)) : (isBackSide ? "C" + (i + 1) + "B" : "C" + (i + 1));
+                    string bitRange = chipCount == 4 ? string.Format("bit {0}-{1}", i * 16, i * 16 + 15) : string.Format("bit {0}-{1}", i * 8, i * 8 + 7);
+                    string status = errs > 0 ? (suspect ? string.Format("Nghi: {0}", errs) : string.Format("LỖI: {0}", errs)) : (IsTesting ? "Test..." : "OK");
+
+                    using (var bTxt = new SolidBrush(Theme.TextPrimary))
+                    using (var bSub = new SolidBrush(errs > 0 ? Color.FromArgb(254, 240, 138) : Theme.TextMuted))
+                    {
+                        g.DrawString(name, fChip, bTxt, new RectangleF(cx, chipY + 3, chipW, 18), sf);
+                        g.DrawString(bitRange, fBits, bSub, new RectangleF(cx, chipY + 22, chipW, 15), sf);
+                        Brush stBrush = errs > 0 ? (suspect ? Brushes.Gold : Brushes.LightCoral) : (IsTesting ? Brushes.SkyBlue : Brushes.MediumAquamarine);
+                        g.DrawString(status, fBits, stBrush, new RectangleF(cx, chipY + chipH - 18, chipW, 15), sf);
+                    }
+                }
+            }
+        }
+    }
+
+    public class BitMatrixPanel : Control
+    {
+        public ulong FaultMask { get; set; }
+
+        public BitMatrixPanel()
+        {
+            DoubleBuffered = true;
+            BackColor = Theme.CardBg;
+        }
+
+        public void SetMask(ulong mask)
+        {
+            FaultMask = mask;
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+            using (var fTitle = new Font("Segoe UI", 9.5f, FontStyle.Bold))
+            using (var bTitle = new SolidBrush(Theme.TextPrimary))
+            {
+                g.DrawString("Ma trận 64-bit dữ liệu (Xanh = Tốt | Đỏ = Bit bị lỗi)", fTitle, bTitle, 14, 8);
+            }
+
+            int startX = 14, startY = 34;
+            int cols = 16, rows = 4;
+            int gap = 5;
+            int cellW = Math.Max(20, (Width - 28 - gap * (cols - 1)) / cols);
+            int cellH = Math.Max(18, (Height - 44 - gap * (rows - 1)) / rows);
+
+            using (var fBit = new Font("Consolas", 8f, FontStyle.Bold))
+            using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            {
+                for (int bit = 0; bit < 64; bit++)
+                {
+                    int r = bit / cols;
+                    int c = bit % cols;
+                    var rect = new Rectangle(startX + c * (cellW + gap), startY + r * (cellH + gap), cellW, cellH);
+                    bool bad = ((FaultMask >> bit) & 1UL) != 0;
+
+                    using (var path = Theme.RoundedRect(rect, 4))
+                    using (var fill = new SolidBrush(bad ? Color.FromArgb(185, 28, 28) : Color.FromArgb(20, 83, 45)))
+                    using (var pen = new Pen(bad ? Theme.AccentRed : Color.FromArgb(34, 197, 94), 1f))
+                    {
+                        g.FillPath(fill, path);
+                        g.DrawPath(pen, path);
+                    }
+                    g.DrawString(bit.ToString("00"), fBit, Brushes.White, rect, sf);
+                }
+            }
+        }
+    }
+
+    public class LatencyLadderChart : Control
+    {
+        private List<LatencyPoint> _points = new List<LatencyPoint>();
+
+        public LatencyLadderChart()
+        {
+            DoubleBuffered = true;
+            BackColor = Theme.CardBg;
+        }
+
+        public void SetData(List<LatencyPoint> pts)
+        {
+            _points = pts ?? new List<LatencyPoint>();
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+            using (var fTitle = new Font("Segoe UI", 10f, FontStyle.Bold))
+            using (var bTitle = new SolidBrush(Theme.TextPrimary))
+            {
+                g.DrawString("Biểu đồ bậc thang độ trễ Pointer-Chasing (L1 → L2 → L3 → Main DRAM, đơn vị: ns)", fTitle, bTitle, 14, 8);
+            }
+
+            var plot = new Rectangle(52, 38, Math.Max(40, Width - 70), Math.Max(40, Height - 68));
+            if (_points == null || _points.Count == 0)
+            {
+                using (var f = new Font("Segoe UI", 9.5f, FontStyle.Italic))
+                using (var b = new SolidBrush(Theme.TextMuted))
+                using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    g.DrawString("Bấm 'Đo độ trễ L1 → RAM (ns)' để đo chính xác độ trễ thật của từng tầng bộ nhớ...", f, b, plot, sf);
+                }
+                return;
+            }
+
+            double maxNs = 10;
+            foreach (var p in _points) if (p.LatencyNs > maxNs) maxNs = p.LatencyNs;
+            maxNs = Math.Ceiling(maxNs / 10.0) * 10.0;
+
+            using (var gridPen = new Pen(Color.FromArgb(40, 56, 86), 1f))
+            using (var fAxis = new Font("Segoe UI", 8f))
+            using (var bAxis = new SolidBrush(Theme.TextMuted))
+            {
+                for (int i = 0; i <= 4; i++)
+                {
+                    int y = plot.Top + (plot.Height * i) / 4;
+                    g.DrawLine(gridPen, plot.Left, y, plot.Right, y);
+                    g.DrawString(string.Format("{0:0}ns", maxNs * (4 - i) / 4.0), fAxis, bAxis, 4, y - 7);
+                }
+            }
+
+            int count = _points.Count;
+            int gap = 14;
+            int barW = Math.Max(26, (plot.Width - gap * (count + 1)) / count);
+
+            using (var fLbl = new Font("Segoe UI", 8f, FontStyle.Bold))
+            using (var fVal = new Font("Consolas", 8.5f, FontStyle.Bold))
+            using (var sf = new StringFormat { Alignment = StringAlignment.Center })
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    var pt = _points[i];
+                    int barH = Math.Max(6, (int)((pt.LatencyNs / maxNs) * plot.Height));
+                    int bx = plot.Left + gap + i * (barW + gap);
+                    int by = plot.Bottom - barH;
+                    var rect = new Rectangle(bx, by, barW, barH);
+
+                    Color barColor = pt.TierHint == "L1 Cache" ? Theme.AccentCyan :
+                                     (pt.TierHint == "L2 Cache" ? Theme.AccentBlue :
+                                     (pt.TierHint == "L3 Cache" ? Theme.AccentAmber : Theme.AccentGreen));
+
+                    using (var path = Theme.RoundedRect(rect, 4))
+                    using (var fill = new LinearGradientBrush(rect, barColor, Color.FromArgb(140, barColor), 90f))
+                    {
+                        g.FillPath(fill, path);
+                    }
+
+                    using (var bVal = new SolidBrush(Theme.TextPrimary))
+                    using (var bSub = new SolidBrush(Theme.TextMuted))
+                    {
+                        g.DrawString(string.Format("{0:0.0}ns", pt.LatencyNs), fVal, bVal, new RectangleF(bx - 8, by - 16, barW + 16, 15), sf);
+                        g.DrawString(pt.Label, fLbl, bSub, new RectangleF(bx - 8, plot.Bottom + 4, barW + 16, 15), sf);
+                        g.DrawString(pt.TierHint.Replace(" Cache", "").Replace("Main ", ""), fLbl, new SolidBrush(barColor), new RectangleF(bx - 8, plot.Bottom + 18, barW + 16, 14), sf);
+                    }
+                }
+            }
+        }
+    }
+}

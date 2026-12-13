@@ -1,0 +1,66 @@
+name: Build, Verify & Release RamTestPro
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine release version
+        id: ver
+        shell: powershell
+        run: |
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $tag = $env:GITHUB_REF -replace '^refs/tags/v', ''
+            echo "version=$tag" >> $env:GITHUB_OUTPUT
+          } else {
+            echo "version=" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Build single-file RamTestPro.exe
+        shell: powershell
+        run: |
+          if ("${{ steps.ver.outputs.version }}" -ne "") {
+            .\build.ps1 -Version "${{ steps.ver.outputs.version }}"
+          } else {
+            .\build.ps1
+          }
+
+      - name: Verify PE VersionInfo and run full 12-test smoke suite
+        shell: powershell
+        run: |
+          $vi = (Get-Item "RamTestPro.exe").VersionInfo
+          Write-Host "FileVersion=$($vi.FileVersion) Company=$($vi.CompanyName)"
+          if (-not $vi.CompanyName) { throw "Missing AssemblyCompany metadata" }
+          $p = Start-Process -FilePath ".\RamTestPro.exe" -ArgumentList "--cli-smoke-test" -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { throw "Smoke test failed with exit code $($p.ExitCode)" }
+
+      - name: Upload RamTestPro artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RamTestPro-windows-x64
+          path: |
+            RamTestPro.exe
+            SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Create GitHub Release (on tag push v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            RamTestPro.exe
+            SHA256SUMS.txt
+          generate_release_notes: true

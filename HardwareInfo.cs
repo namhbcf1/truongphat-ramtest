@@ -1,0 +1,346 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+using System.Text;
+using Microsoft.Win32;
+
+namespace RamTestPro
+{
+    public class SystemMachineInfo
+    {
+        public string MachineName;
+        public string CpuName;
+        public int LogicalProcessors;
+        public string OsVersion;
+        public bool IsAdmin;
+    }
+
+    public class MemoryStatusInfo
+    {
+        public ulong TotalPhysicalBytes;
+        public ulong AvailablePhysicalBytes;
+        public uint MemoryLoadPercent;
+        public double TotalGB { get { return TotalPhysicalBytes / (1024.0 * 1024.0 * 1024.0); } }
+        public double AvailableGB { get { return AvailablePhysicalBytes / (1024.0 * 1024.0 * 1024.0); } }
+        public ulong AvailableMB { get { return AvailablePhysicalBytes / (1024UL * 1024UL); } }
+    }
+
+    public class RamStickInfo
+    {
+        public string DeviceLocator;
+        public string BankLocator;
+        public string Manufacturer;
+        public string PartNumber;
+        public string MemoryType;
+        public ulong CapacityMB;
+        public int SpeedMHz;
+        public int TotalWidth;
+        public int DataWidth;
+        public bool HasEcc { get { return TotalWidth > DataWidth && DataWidth > 0; } }
+
+        public string Summary
+        {
+            get
+            {
+                string cap = CapacityMB >= 1024 ? string.Format("{0:0.#} GB", CapacityMB / 1024.0) : string.Format("{0} MB", CapacityMB);
+                string spd = SpeedMHz > 0 ? string.Format("{0} MHz", SpeedMHz) : "N/A";
+                string ecc = HasEcc ? " [ECC]" : "";
+                string mfg = string.IsNullOrWhiteSpace(Manufacturer) ? "Unknown" : Manufacturer.Trim();
+                string part = string.IsNullOrWhiteSpace(PartNumber) ? "" : " (" + PartNumber.Trim() + ")";
+                return string.Format("{0}: {1} {2} {3} - {4}{5}{6}", DeviceLocator, cap, MemoryType, spd, mfg, part, ecc);
+            }
+        }
+    }
+
+    public class WheaErrorSummary
+    {
+        public int TotalEvents;
+        public int CorrectedEvents;
+        public int UncorrectedEvents;
+        public List<string> RecentMessages = new List<string>();
+        public string ReadError;
+    }
+
+    public static class HardwareInfo
+    {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        private class MEMORYSTATUSEX
+        {
+            public uint dwLength;
+            public uint dwMemoryLoad;
+            public ulong ullTotalPhys;
+            public ulong ullAvailPhys;
+            public ulong ullTotalPageFile;
+            public ulong ullAvailPageFile;
+            public ulong ullTotalVirtual;
+            public ulong ullAvailVirtual;
+            public ulong ullAvailExtendedVirtual;
+            public MEMORYSTATUSEX()
+            {
+                dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX));
+            }
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GlobalMemoryStatusEx([In, Out] MEMORYSTATUSEX lpBuffer);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern uint GetSystemFirmwareTable(uint FirmwareTableProviderSignature, uint FirmwareTableID, IntPtr pFirmwareTableBuffer, uint BufferSize);
+
+        public static SystemMachineInfo GetMachineInfo()
+        {
+            string cpu = "Unknown CPU";
+            try
+            {
+                using (var key = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0"))
+                {
+                    if (key != null)
+                    {
+                        var val = key.GetValue("ProcessorNameString") as string;
+                        if (!string.IsNullOrWhiteSpace(val)) cpu = val.Trim();
+                    }
+                }
+            }
+            catch { }
+
+            string os = Environment.OSVersion.VersionString;
+            try
+            {
+                using (var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                {
+                    if (key != null)
+                    {
+                        string prod = key.GetValue("ProductName") as string ?? "Windows";
+                        string disp = key.GetValue("DisplayVersion") as string ?? "";
+                        string build = key.GetValue("CurrentBuild") as string ?? "";
+                        os = string.Format("{0} {1} (Build {2})", prod, disp, build).Trim();
+                    }
+                }
+            }
+            catch { }
+
+            return new SystemMachineInfo
+            {
+                MachineName = Environment.MachineName,
+                CpuName = cpu,
+                LogicalProcessors = Environment.ProcessorCount,
+                OsVersion = os,
+                IsAdmin = IsAdministrator()
+            };
+        }
+
+        public static bool IsAdministrator()
+        {
+            try
+            {
+                using (WindowsIdentity id = WindowsIdentity.GetCurrent())
+                {
+                    WindowsPrincipal principal = new WindowsPrincipal(id);
+                    return principal.IsInRole(WindowsBuiltInRole.Administrator);
+                }
+            }
+            catch { return false; }
+        }
+
+        public static MemoryStatusInfo GetMemoryStatus()
+        {
+            MEMORYSTATUSEX st = new MEMORYSTATUSEX();
+            if (GlobalMemoryStatusEx(st))
+            {
+                return new MemoryStatusInfo
+                {
+                    TotalPhysicalBytes = st.ullTotalPhys,
+                    AvailablePhysicalBytes = st.ullAvailPhys,
+                    MemoryLoadPercent = st.dwMemoryLoad
+                };
+            }
+            return new MemoryStatusInfo();
+        }
+
+        public static List<RamStickInfo> GetSmbiosRamSticks()
+        {
+            var result = new List<RamStickInfo>();
+            try
+            {
+                // 'RSMB' = 0x52534D42
+                const uint RSMB = 0x52534D42;
+                uint size = GetSystemFirmwareTable(RSMB, 0, IntPtr.Zero, 0);
+                if (size == 0) return result;
+
+                IntPtr buf = Marshal.AllocHGlobal((int)size);
+                try
+                {
+                    uint written = GetSystemFirmwareTable(RSMB, 0, buf, size);
+                    if (written == 0) return result;
+
+                    byte[] data = new byte[written];
+                    Marshal.Copy(buf, data, 0, (int)written);
+
+                    // RawSMBIOSData header is 8 bytes
+                    if (data.Length <= 8) return result;
+                    int offset = 8;
+
+                    while (offset + 4 <= data.Length)
+                    {
+                        byte type = data[offset];
+                        byte length = data[offset + 1];
+                        if (length < 4 || offset + length > data.Length) break;
+
+                        int stringsStart = offset + length;
+                        List<string> strings = new List<string>();
+                        int pos = stringsStart;
+
+                        while (pos < data.Length)
+                        {
+                            if (data[pos] == 0)
+                            {
+                                pos++;
+                                if (pos < data.Length && data[pos] == 0)
+                                {
+                                    pos++;
+                                    break;
+                                }
+                                if (strings.Count == 0 && pos < data.Length && data[pos - 1] == 0)
+                                {
+                                    // empty string section terminated by \0\0
+                                }
+                            }
+                            else
+                            {
+                                int start = pos;
+                                while (pos < data.Length && data[pos] != 0) pos++;
+                                strings.Add(Encoding.ASCII.GetString(data, start, pos - start).Trim());
+                                if (pos < data.Length && data[pos] == 0) pos++;
+                                if (pos < data.Length && data[pos] == 0)
+                                {
+                                    pos++;
+                                    break;
+                                }
+                            }
+                        }
+
+                        if (type == 17 && length >= 21)
+                        {
+                            ushort totalWidth = BitConverter.ToUInt16(data, offset + 8);
+                            ushort dataWidth = BitConverter.ToUInt16(data, offset + 10);
+                            ushort sizeField = BitConverter.ToUInt16(data, offset + 12);
+
+                            ulong capMB = 0;
+                            if (sizeField == 0x7FFF && length >= 32)
+                            {
+                                capMB = BitConverter.ToUInt32(data, offset + 28) & 0x7FFFFFFFU;
+                            }
+                            else if (sizeField != 0 && sizeField != 0xFFFF)
+                            {
+                                if ((sizeField & 0x8000) != 0)
+                                    capMB = (ulong)(sizeField & 0x7FFF) / 1024UL; // KB -> MB
+                                else
+                                    capMB = (ulong)sizeField;
+                            }
+
+                            if (capMB > 0)
+                            {
+                                string devLoc = GetSmbiosString(strings, data[offset + 16]);
+                                string bankLoc = GetSmbiosString(strings, data[offset + 17]);
+                                byte memTypeByte = data[offset + 18];
+                                ushort speed = length >= 23 ? BitConverter.ToUInt16(data, offset + 21) : (ushort)0;
+                                string mfg = length >= 24 ? GetSmbiosString(strings, data[offset + 23]) : "";
+                                string part = length >= 27 ? GetSmbiosString(strings, data[offset + 26]) : "";
+
+                                result.Add(new RamStickInfo
+                                {
+                                    DeviceLocator = string.IsNullOrEmpty(devLoc) ? "DIMM" : devLoc,
+                                    BankLocator = bankLoc,
+                                    Manufacturer = mfg,
+                                    PartNumber = part,
+                                    MemoryType = DecodeMemoryType(memTypeByte),
+                                    CapacityMB = capMB,
+                                    SpeedMHz = speed,
+                                    TotalWidth = totalWidth == 0xFFFF ? 0 : totalWidth,
+                                    DataWidth = dataWidth == 0xFFFF ? 0 : dataWidth
+                                });
+                            }
+                        }
+
+                        if (type == 127) break; // End-of-table
+                        offset = pos;
+                    }
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(buf);
+                }
+            }
+            catch
+            {
+                // Ignore SMBIOS read errors gracefully
+            }
+            return result;
+        }
+
+        private static string GetSmbiosString(List<string> strings, byte index)
+        {
+            if (index == 0 || index > strings.Count) return "";
+            return strings[index - 1];
+        }
+
+        private static string DecodeMemoryType(byte code)
+        {
+            switch (code)
+            {
+                case 0x12: return "DDR";
+                case 0x13: return "DDR2";
+                case 0x18: return "DDR3";
+                case 0x1A: return "DDR4";
+                case 0x1B: return "LPDDR";
+                case 0x1C: return "LPDDR2";
+                case 0x1D: return "LPDDR3";
+                case 0x1E: return "LPDDR4";
+                case 0x22: return "DDR5";
+                case 0x23: return "LPDDR5";
+                default: return "RAM";
+            }
+        }
+
+        public static WheaErrorSummary CheckWheaErrorsSince(DateTime since)
+        {
+            var summary = new WheaErrorSummary();
+            try
+            {
+                using (EventLog log = new EventLog("System"))
+                {
+                    int count = log.Entries.Count;
+                    for (int i = count - 1; i >= 0; i--)
+                    {
+                        EventLogEntry entry = log.Entries[i];
+                        if (entry.TimeGenerated < since) break;
+                        if (string.Equals(entry.Source, "Microsoft-Windows-WHEA-Logger", StringComparison.OrdinalIgnoreCase) ||
+                            entry.Source.IndexOf("WHEA", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            summary.TotalEvents++;
+                            if (entry.EntryType == EventLogEntryType.Error)
+                                summary.UncorrectedEvents++;
+                            else
+                                summary.CorrectedEvents++;
+
+                            if (summary.RecentMessages.Count < 10)
+                            {
+                                string msg = entry.Message ?? "";
+                                if (msg.Length > 180) msg = msg.Substring(0, 180) + "...";
+                                summary.RecentMessages.Add(string.Format("[{0:HH:mm:ss}] ID={1}: {2}", entry.TimeGenerated, entry.InstanceId, msg.Replace("\r\n", " ")));
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                summary.ReadError = ex.Message;
+            }
+            return summary;
+        }
+    }
+}

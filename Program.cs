@@ -1,0 +1,98 @@
+using System;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace RamTestPro
+{
+    static class Program
+    {
+        [STAThread]
+        static int Main(string[] args)
+        {
+            Updater.CleanupOldBackup();
+
+            AppDomain.CurrentDomain.UnhandledException += (s, e) =>
+            {
+                var ex = e.ExceptionObject as Exception;
+                string detail = ex != null ? (ex.GetType().Name + ": " + ex.Message) : "Unknown unhandled exception";
+                string status;
+                DiagnosticsReporter.SendSync("panic", detail, 1, out status);
+            };
+
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (s, e) =>
+            {
+                string detail = e.Exception != null ? (e.Exception.GetType().Name + ": " + e.Exception.Message) : "UI thread exception";
+                DiagnosticsReporter.ReportAsync("panic", detail, 1);
+                MessageBox.Show("Ứng dụng gặp lỗi không mong muốn (đã gửi báo cáo lỗi):\n" + detail, "RamTest Pro", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            };
+
+            if (args != null && args.Length > 0)
+            {
+                if (args[0] == "--cli-smoke-test") return RunCliSmokeTest();
+                if (args[0] == "--test-report") return RunCloudflareTestReport();
+            }
+
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.Run(new MainForm());
+            return 0;
+        }
+
+        private static int RunCloudflareTestReport()
+        {
+            string status;
+            bool ok = DiagnosticsReporter.SendSync("test", "Release verification ping v" + Updater.CurrentVersion, 0, out status);
+            Console.WriteLine("Cloudflare Worker Report ({0}): {1} ({2})", DiagnosticsReporter.CollectorUrl, ok ? "PASS" : "FAIL", status);
+            return ok ? 0 : 1;
+        }
+
+        private static int RunCliSmokeTest()
+        {
+            Console.WriteLine("RamTest Pro v{0} Full Suite Verification", Updater.CurrentVersion);
+            if (!AweMemoryManager.TryEnableLockMemoryPrivilege() && HardwareInfo.IsAdministrator())
+            {
+                string msg;
+                bool granted = AweMemoryManager.GrantLockMemoryRightToCurrentUser(out msg);
+                Console.WriteLine("Auto-Grant SeLockMemoryPrivilege: {0}", granted ? "GRANTED (effective after re-login)" : msg);
+            }
+            else
+            {
+                Console.WriteLine("SeLockMemoryPrivilege Active: {0}", AweMemoryManager.HasLockMemoryPrivilege);
+            }
+
+            bool nativeOk = NativeMemoryOps.SelfTest();
+            Console.WriteLine("Native x64 Cache-Bypass: {0} ({1})", nativeOk ? "PASS" : "FALLBACK", NativeMemoryOps.StatusText);
+
+            var machine = HardwareInfo.GetMachineInfo();
+            var mem = HardwareInfo.GetMemoryStatus();
+            var sticks = HardwareInfo.GetSmbiosRamSticks();
+            Console.WriteLine("Machine: {0} | CPU: {1} ({2}T) | OS: {3}", machine.MachineName, machine.CpuName, machine.LogicalProcessors, machine.OsVersion);
+
+            var engine = new RamTestEngine();
+            engine.OnLog += msg => Console.WriteLine(msg);
+
+            DateTime start = DateTime.Now;
+            bool ok = engine.RunTestAsync(64, Math.Min(4, Environment.ProcessorCount), 1, TestMode.Deep, true, CancellationToken.None).GetAwaiter().GetResult();
+            var bench = engine.RunBandwidthBenchmarkAsync(sticks, CancellationToken.None).GetAwaiter().GetResult();
+            engine.LastBenchmark = bench;
+            Console.WriteLine("Bandwidth: Write={0:0.00} GB/s | Read={1:0.00} GB/s | Copy={2:0.00} GB/s | Theory={3:0.0} GB/s", bench.WriteGBps, bench.ReadGBps, bench.CopyGBps, bench.TheoreticalGBps);
+
+            var latPts = engine.RunLatencyLadderAsync(CancellationToken.None).GetAwaiter().GetResult();
+            engine.LastLatencyLadder = latPts;
+            foreach (var pt in latPts)
+                Console.WriteLine("  {0,-7} => {1,6:0.00} ns ({2})", pt.Label, pt.LatencyNs, pt.TierHint);
+
+            var whea = HardwareInfo.CheckWheaErrorsSince(start);
+            var diag = engine.AnalyzeErrors(whea, sticks.Count);
+            Console.WriteLine(diag.Verdict);
+
+            string report = RamTestEngine.ExportHtmlReport(
+                AppDomain.CurrentDomain.BaseDirectory, machine, mem, sticks, diag, whea,
+                engine.Errors, engine.PatternResults, bench, latPts,
+                64, DateTime.Now - start, engine.LastAverageSpeedMBps, engine.LastRunUsedAwe);
+            Console.WriteLine("FULL HTML Report ({0} tests): {1}", engine.PatternResults.Count, report);
+            return ok && nativeOk && diag.TotalErrors == 0 && engine.PatternResults.Count == 12 && latPts.Count >= 6 ? 0 : 1;
+        }
+    }
+}

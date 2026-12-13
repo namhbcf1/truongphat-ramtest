@@ -19,9 +19,31 @@ namespace RamTestPro
         public string Error;
     }
 
+    public class FullReportContext
+    {
+        public string CaseId;
+        public string RunStatus; // PASS, FAIL, WHEA, STOPPED
+        public string ModeName;
+        public SystemMachineInfo Machine;
+        public MemoryStatusInfo Memory;
+        public List<RamStickInfo> Sticks;
+        public FaultDiagnosis Diagnosis;
+        public WheaErrorSummary Whea;
+        public IReadOnlyList<RamErrorRecord> Errors;
+        public IReadOnlyList<PatternRunResult> Patterns;
+        public BenchmarkResult Benchmark;
+        public List<LatencyPoint> Latency;
+        public ulong TestedMB;
+        public double CoveragePct;
+        public long ReclaimedMB;
+        public double AvgSpeedMBps;
+        public double DurationSeconds;
+        public bool UsedAwe;
+    }
+
     /// <summary>
     /// Dedicated Cloudflare Worker client (https://ramtestpro-reports.bangachieu2.workers.dev)
-    /// with Offline Event Queue + Online Shareable Report (/r/TP-XXXXXX).
+    /// with Offline Queues for BOTH events AND full test reports + Online Shareable HTML (/r/TP-XXXXXX).
     /// Disable telemetry with RAMTESTPRO_NO_TELEMETRY=1.
     /// </summary>
     public static class DiagnosticsReporter
@@ -30,7 +52,7 @@ namespace RamTestPro
         public const string CollectorUrl = BaseUrl + "/v1/events";
         public const string ReportsUrl = BaseUrl + "/v1/reports";
         public const string DashboardUrl = BaseUrl + "/";
-        public const string AppVersion = "1.1.0";
+        public const string AppVersion = "1.2.0";
 
         private static int _osBuild = 0;
         private static string _model;
@@ -45,7 +67,7 @@ namespace RamTestPro
             try { ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; } catch { }
         }
 
-        private static string QueueFilePath
+        private static string DataDir
         {
             get
             {
@@ -53,9 +75,12 @@ namespace RamTestPro
                     ? AppDomain.CurrentDomain.BaseDirectory
                     : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RamTestPro");
                 try { Directory.CreateDirectory(dir); } catch { }
-                return Path.Combine(dir, "pending_events.jsonl");
+                return dir;
             }
         }
+
+        private static string EventQueuePath { get { return Path.Combine(DataDir, "pending_events.jsonl"); } }
+        private static string ReportQueuePath { get { return Path.Combine(DataDir, "pending_reports.jsonl"); } }
 
         private static void EnsureSpecs()
         {
@@ -114,7 +139,7 @@ namespace RamTestPro
         private static string JsonEscape(string s)
         {
             if (string.IsNullOrEmpty(s)) return "";
-            return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\t", " ");
+            return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "").Replace("\n", "\\n").Replace("\t", " ");
         }
 
         private static string RandomHex32()
@@ -136,8 +161,8 @@ namespace RamTestPro
                 req.Method = "POST";
                 req.ContentType = "application/json";
                 req.UserAgent = "RamTestPro/" + AppVersion;
-                req.Timeout = 8000;
-                req.ReadWriteTimeout = 8000;
+                req.Timeout = 10000;
+                req.ReadWriteTimeout = 10000;
 
                 byte[] bytes = Encoding.UTF8.GetBytes(json);
                 req.ContentLength = bytes.Length;
@@ -166,15 +191,43 @@ namespace RamTestPro
             }
         }
 
-        private static void EnqueueOffline(string payload)
+        private static void EnqueueLine(string path, string payload, long maxBytes)
         {
             lock (_queueLock)
             {
                 try
                 {
-                    string path = QueueFilePath;
-                    if (File.Exists(path) && new FileInfo(path).Length > 65536) return;
+                    if (File.Exists(path) && new FileInfo(path).Length > maxBytes) return;
                     File.AppendAllText(path, payload + "\n", Encoding.UTF8);
+                }
+                catch { }
+            }
+        }
+
+        private static void FlushQueueFile(string path, string endpointUrl)
+        {
+            lock (_queueLock)
+            {
+                try
+                {
+                    if (!File.Exists(path)) return;
+                    var lines = File.ReadAllLines(path, Encoding.UTF8);
+                    if (lines.Length == 0) { File.Delete(path); return; }
+                    var remaining = new List<string>();
+                    bool stop = false;
+                    foreach (var ln in lines)
+                    {
+                        string trimmed = (ln ?? "").Trim();
+                        if (trimmed.Length == 0) continue;
+                        if (stop) { remaining.Add(trimmed); continue; }
+                        string st, body;
+                        if (!PostRawJson(endpointUrl, trimmed, out st, out body))
+                        {
+                            if (!st.Contains("HTTP 400")) { remaining.Add(trimmed); stop = true; }
+                        }
+                    }
+                    if (remaining.Count == 0) File.Delete(path);
+                    else File.WriteAllLines(path, remaining, Encoding.UTF8);
                 }
                 catch { }
             }
@@ -185,33 +238,8 @@ namespace RamTestPro
             if (Environment.GetEnvironmentVariable("RAMTESTPRO_NO_TELEMETRY") == "1") return;
             Task.Run(() =>
             {
-                lock (_queueLock)
-                {
-                    try
-                    {
-                        string path = QueueFilePath;
-                        if (!File.Exists(path)) return;
-                        var lines = File.ReadAllLines(path, Encoding.UTF8);
-                        if (lines.Length == 0) { File.Delete(path); return; }
-                        var remaining = new List<string>();
-                        bool stop = false;
-                        foreach (var ln in lines)
-                        {
-                            string trimmed = (ln ?? "").Trim();
-                            if (trimmed.Length == 0) continue;
-                            if (stop) { remaining.Add(trimmed); continue; }
-                            string st, body;
-                            if (!PostRawJson(CollectorUrl, trimmed, out st, out body))
-                            {
-                                // Drop 400 bad payloads, keep network failures for retry
-                                if (!st.Contains("HTTP 400")) { remaining.Add(trimmed); stop = true; }
-                            }
-                        }
-                        if (remaining.Count == 0) File.Delete(path);
-                        else File.WriteAllLines(path, remaining, Encoding.UTF8);
-                    }
-                    catch { }
-                }
+                FlushQueueFile(EventQueuePath, CollectorUrl);
+                FlushQueueFile(ReportQueuePath, ReportsUrl);
             });
         }
 
@@ -265,7 +293,7 @@ namespace RamTestPro
             string body;
             bool ok = PostRawJson(CollectorUrl, payload, out statusMessage, out body);
             if (!ok && queueOnFailure && !statusMessage.Contains("HTTP 400"))
-                EnqueueOffline(payload);
+                EnqueueLine(EventQueuePath, payload, 65536);
             return ok;
         }
 
@@ -297,36 +325,37 @@ namespace RamTestPro
             });
         }
 
-        public static async Task<ShareReportResult> UploadShareReportAsync(
-            string caseId,
-            SystemMachineInfo machine,
-            MemoryStatusInfo mem,
-            List<RamStickInfo> sticks,
-            FaultDiagnosis diag,
-            WheaErrorSummary whea,
-            IReadOnlyList<PatternRunResult> patterns,
-            BenchmarkResult bench,
-            List<LatencyPoint> latency,
-            ulong testedMB,
-            double coveragePct)
+        public static async Task<ShareReportResult> UploadFullReportAsync(FullReportContext ctx, bool queueIfOffline = true)
         {
+            if (Environment.GetEnvironmentVariable("RAMTESTPRO_NO_TELEMETRY") == "1")
+                return new ShareReportResult { Success = false, Error = "Telemetry disabled" };
+
             return await Task.Run(() =>
             {
                 EnsureSpecs();
                 var inv = CultureInfo.InvariantCulture;
+                var diag = ctx.Diagnosis;
                 var sb = new StringBuilder();
                 sb.Append("{");
-                sb.AppendFormat(inv, "\"case_id\":\"{0}\",", JsonEscape(CleanText(caseId, 64, "")));
+                sb.AppendFormat(inv, "\"case_id\":\"{0}\",", JsonEscape(CleanText(ctx.CaseId, 64, "")));
+                sb.AppendFormat(inv, "\"run_status\":\"{0}\",", JsonEscape(CleanText(ctx.RunStatus, 16, "PASS")));
+                sb.AppendFormat(inv, "\"mode\":\"{0}\",", JsonEscape(CleanText(ctx.ModeName, 48, "MAX 100%")));
                 sb.AppendFormat(inv, "\"version\":\"{0}\",", AppVersion);
                 sb.AppendFormat(inv, "\"model\":\"{0}\",", JsonEscape(_model));
                 sb.AppendFormat(inv, "\"cpu\":\"{0}\",", JsonEscape(_cpu));
-                sb.AppendFormat(inv, "\"os\":\"{0}\",", JsonEscape(CleanText(machine != null ? machine.OsVersion : "", 64, "Windows")));
-                sb.AppendFormat(inv, "\"total_gb\":{0:0.##},", mem != null ? mem.TotalGB : 0);
-                sb.AppendFormat(inv, "\"tested_mb\":{0},", testedMB);
-                sb.AppendFormat(inv, "\"coverage_pct\":{0:0.0},", coveragePct);
+                sb.AppendFormat(inv, "\"os\":\"{0}\",", JsonEscape(CleanText(ctx.Machine != null ? ctx.Machine.OsVersion : "", 64, "Windows")));
+                sb.AppendFormat(inv, "\"total_gb\":{0:0.##},", ctx.Memory != null ? ctx.Memory.TotalGB : 0);
+                sb.AppendFormat(inv, "\"tested_mb\":{0},", ctx.TestedMB);
+                sb.AppendFormat(inv, "\"coverage_pct\":{0:0.0},", ctx.CoveragePct);
+                sb.AppendFormat(inv, "\"reclaimed_mb\":{0},", ctx.ReclaimedMB);
+                sb.AppendFormat(inv, "\"avg_speed\":{0:0.0},", ctx.AvgSpeedMBps);
+                sb.AppendFormat(inv, "\"duration_sec\":{0:0.0},", ctx.DurationSeconds);
+                sb.AppendFormat(inv, "\"awe_active\":{0},", ctx.UsedAwe ? "true" : "false");
+                sb.AppendFormat(inv, "\"cache_bypass\":{0},", NativeMemoryOps.IsNativeAvailable ? "true" : "false");
+                sb.AppendFormat(inv, "\"on_battery\":{0},", (ctx.Machine != null && ctx.Machine.IsOnBattery) ? "true" : "false");
                 sb.AppendFormat(inv, "\"health_score\":{0},", diag != null ? diag.HealthScore : 100);
                 sb.AppendFormat(inv, "\"total_errors\":{0},", diag != null ? diag.TotalErrors : 0);
-                sb.AppendFormat(inv, "\"whea_errors\":{0},", whea != null ? whea.TotalEvents : 0);
+                sb.AppendFormat(inv, "\"whea_errors\":{0},", ctx.Whea != null ? ctx.Whea.TotalEvents : 0);
                 sb.AppendFormat(inv, "\"classification\":\"{0}\",", JsonEscape(CleanText(diag != null ? diag.FaultClassification : "", 80, "")));
                 sb.AppendFormat(inv, "\"verdict\":\"{0}\",", JsonEscape(CleanText(diag != null ? diag.Verdict : "", 240, "")));
 
@@ -339,56 +368,124 @@ namespace RamTestPro
                 }
                 sb.Append("],");
 
-                // Sticks
-                sb.Append("\"sticks\":[");
-                if (sticks != null)
+                // Bad bits (0..63) for 64-bit Matrix SVG
+                sb.Append("\"bad_bits\":[");
+                bool firstBit = true;
+                ulong mask = diag != null ? diag.CombinedXorMask : 0;
+                for (int b = 0; b < 64; b++)
                 {
-                    for (int i = 0; i < sticks.Count; i++)
+                    if (((mask >> b) & 1UL) != 0)
+                    {
+                        if (!firstBit) sb.Append(",");
+                        sb.Append(b);
+                        firstBit = false;
+                    }
+                }
+                sb.Append("],");
+
+                // Details & recommendations
+                sb.Append("\"details\":[");
+                if (diag != null && diag.Details != null)
+                {
+                    for (int i = 0; i < Math.Min(12, diag.Details.Count); i++)
                     {
                         if (i > 0) sb.Append(",");
-                        var s = sticks[i];
-                        sb.AppendFormat(inv, "{{\"slot\":\"{0}\",\"mb\":{1},\"type\":\"{2}\",\"speed\":{3},\"mfg\":\"{4}\",\"part\":\"{5}\"}}",
+                        sb.AppendFormat("\"{0}\"", JsonEscape(CleanText(diag.Details[i], 180, "")));
+                    }
+                }
+                sb.Append("],\"recommendations\":[");
+                if (diag != null && diag.Recommendations != null)
+                {
+                    for (int i = 0; i < Math.Min(8, diag.Recommendations.Count); i++)
+                    {
+                        if (i > 0) sb.Append(",");
+                        sb.AppendFormat("\"{0}\"", JsonEscape(CleanText(diag.Recommendations[i], 200, "")));
+                    }
+                }
+                sb.Append("],");
+
+                // BadMemoryList script if PFNs found
+                string bmScript = (diag != null && diag.FaultyPhysicalPages.Count > 0)
+                    ? AweMemoryManager.BuildBadMemoryScript(diag.FaultyPhysicalPages)
+                    : "";
+                sb.AppendFormat("\"badmemory_script\":\"{0}\",", JsonEscape(bmScript.Length > 2000 ? bmScript.Substring(0, 2000) : bmScript));
+
+                // Sticks
+                sb.Append("\"sticks\":[");
+                if (ctx.Sticks != null)
+                {
+                    for (int i = 0; i < ctx.Sticks.Count; i++)
+                    {
+                        if (i > 0) sb.Append(",");
+                        var s = ctx.Sticks[i];
+                        sb.AppendFormat(inv, "{{\"slot\":\"{0}\",\"mb\":{1},\"type\":\"{2}\",\"speed\":{3},\"mfg\":\"{4}\",\"part\":\"{5}\",\"ecc\":{6}}}",
                             JsonEscape(s.DeviceLocator), s.CapacityMB, JsonEscape(s.MemoryType), s.SpeedMHz,
-                            JsonEscape(s.Manufacturer), JsonEscape(s.PartNumber));
+                            JsonEscape(s.Manufacturer), JsonEscape(s.PartNumber), s.HasEcc ? "true" : "false");
                     }
                 }
                 sb.Append("],");
 
                 // Bench
-                sb.AppendFormat(inv, "\"bench\":{{\"write\":{0:0.00},\"read\":{1:0.00},\"copy\":{2:0.00}}},",
-                    bench != null ? bench.WriteGBps : 0, bench != null ? bench.ReadGBps : 0, bench != null ? bench.CopyGBps : 0);
+                sb.AppendFormat(inv, "\"bench\":{{\"write\":{0:0.00},\"read\":{1:0.00},\"copy\":{2:0.00},\"theory\":{3:0.0}}},",
+                    ctx.Benchmark != null ? ctx.Benchmark.WriteGBps : 0,
+                    ctx.Benchmark != null ? ctx.Benchmark.ReadGBps : 0,
+                    ctx.Benchmark != null ? ctx.Benchmark.CopyGBps : 0,
+                    ctx.Benchmark != null ? ctx.Benchmark.TheoreticalGBps : 0);
 
                 // Latency
                 sb.Append("\"latency\":[");
-                if (latency != null)
+                if (ctx.Latency != null)
                 {
-                    for (int i = 0; i < latency.Count; i++)
+                    for (int i = 0; i < ctx.Latency.Count; i++)
                     {
                         if (i > 0) sb.Append(",");
                         sb.AppendFormat(inv, "{{\"label\":\"{0}\",\"ns\":{1:0.00},\"tier\":\"{2}\"}}",
-                            JsonEscape(latency[i].Label), latency[i].LatencyNs, JsonEscape(latency[i].TierHint));
+                            JsonEscape(ctx.Latency[i].Label), ctx.Latency[i].LatencyNs, JsonEscape(ctx.Latency[i].TierHint));
                     }
                 }
                 sb.Append("],");
 
-                // Patterns (latest 24)
+                // Patterns (latest 48)
                 sb.Append("\"patterns\":[");
-                if (patterns != null)
+                if (ctx.Patterns != null)
                 {
-                    int startIdx = Math.Max(0, patterns.Count - 24);
-                    for (int i = startIdx; i < patterns.Count; i++)
+                    int startIdx = Math.Max(0, ctx.Patterns.Count - 48);
+                    for (int i = startIdx; i < ctx.Patterns.Count; i++)
                     {
                         if (i > startIdx) sb.Append(",");
-                        var p = patterns[i];
+                        var p = ctx.Patterns[i];
                         sb.AppendFormat(inv, "{{\"pass\":{0},\"name\":\"{1}\",\"sec\":{2:0.00},\"err\":{3}}}",
                             p.PassNumber, JsonEscape(p.PatternName), p.DurationSeconds, p.ErrorsFound);
                     }
                 }
+                sb.Append("],");
+
+                // Detailed errors (top 50)
+                sb.Append("\"errors\":[");
+                if (ctx.Errors != null)
+                {
+                    int maxErr = Math.Min(50, ctx.Errors.Count);
+                    for (int i = 0; i < maxErr; i++)
+                    {
+                        if (i > 0) sb.Append(",");
+                        var e = ctx.Errors[i];
+                        sb.AppendFormat(inv, "{{\"t\":\"{0:HH:mm:ss}\",\"pat\":\"{1}\",\"va\":\"0x{2:X16}\",\"pa\":\"{3}\",\"exp\":\"0x{4:X16}\",\"act\":\"0x{5:X16}\",\"flip\":\"{6}\",\"bits\":\"{7}\",\"lane\":\"{8}\"}}",
+                            e.Timestamp, JsonEscape(e.PatternName), e.VirtualAddress,
+                            e.HasPhysicalAddress ? ("0x" + e.PhysicalAddress.ToString("X12")) : "N/A",
+                            e.Expected, e.Actual, JsonEscape(e.FlipDirection), JsonEscape(e.FaultyBitsText), JsonEscape(e.FaultyLanesText));
+                    }
+                }
                 sb.Append("]}");
 
+                string payload = sb.ToString();
                 string st, resp;
-                bool ok = PostRawJson(ReportsUrl, sb.ToString(), out st, out resp);
-                if (!ok) return new ShareReportResult { Success = false, Error = "Không gửi được báo cáo (" + st + ")" };
+                bool ok = PostRawJson(ReportsUrl, payload, out st, out resp);
+                if (!ok)
+                {
+                    if (queueIfOffline && !st.Contains("HTTP 400"))
+                        EnqueueLine(ReportQueuePath, payload, 262144);
+                    return new ShareReportResult { Success = false, Error = "Chưa gửi được (" + st + ")" };
+                }
 
                 var mCode = Regex.Match(resp, "\"code\"\\s*:\\s*\"([^\"]+)\"");
                 var mUrl = Regex.Match(resp, "\"url\"\\s*:\\s*\"([^\"]+)\"");
@@ -403,6 +500,4 @@ namespace RamTestPro
         }
     }
 }
-
-
 

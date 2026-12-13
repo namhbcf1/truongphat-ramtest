@@ -20,6 +20,8 @@ namespace RamTestPro
         private List<RamStickInfo> _sticks = new List<RamStickInfo>();
         private WheaErrorSummary _lastWhea;
         private TestHistoryEntry _previousRun;
+        private ShareReportResult _lastCloudReport;
+        private bool _lastRunStopped;
 
         private readonly List<Button> _navButtons = new List<Button>();
         private readonly List<Panel> _pages = new List<Panel>();
@@ -766,6 +768,8 @@ namespace RamTestPro
             _bitMatrix.SetMask(0);
 
             _testStartTime = DateTime.Now;
+            _lastCloudReport = null;
+            _lastRunStopped = false;
             var memNow = HardwareInfo.GetMemoryStatus();
             _lastTestedMB = memNow.AvailableMB > 384 ? memNow.AvailableMB - 384 : memNow.AvailableMB;
             int threads = Math.Max(1, Environment.ProcessorCount);
@@ -802,11 +806,20 @@ namespace RamTestPro
                 }
 
                 _lastWhea = _machine.IsWinPe ? new WheaErrorSummary() : HardwareInfo.CheckWheaErrorsSince(_testStartTime);
-                _lblPhase.Text = _cts.IsCancellationRequested ? "Đã dừng" : "Hoàn tất";
+                _lastRunStopped = _cts.IsCancellationRequested;
+                _lblPhase.Text = _lastRunStopped ? "Đã dừng" : "Hoàn tất";
                 UpdateVisualDiagnostics(false);
                 var finalDiag = _engine.AnalyzeErrors(_lastWhea, _sticks.Count);
                 FlightRecorder.AppendHistory(caseId, _lastTestedMB, _engine.LastCoveragePercent, finalDiag, _lastWhea);
                 DiagnosticsReporter.ReportRamDiagnosisAsync(finalDiag, _lastWhea, _engine.LastRunUsedAwe);
+
+                // Auto-upload EVERY test session to Cloudflare Web Hub (queued offline if no network)
+                var reportCtx = BuildCurrentReportContext(finalDiag);
+                _lastCloudReport = await DiagnosticsReporter.UploadFullReportAsync(reportCtx, true);
+                if (_lastCloudReport != null && _lastCloudReport.Success)
+                {
+                    _txtLog.AppendText(string.Format("[Cloudflare] Đã đồng bộ báo cáo lên Web: {0} ({1})" + Environment.NewLine, _lastCloudReport.Url, _lastCloudReport.Code));
+                }
                 DiagnosticsReporter.FlushOfflineQueueAsync();
             }
             catch (Exception ex)
@@ -920,30 +933,55 @@ namespace RamTestPro
             MessageBox.Show("Đã lưu: " + path, "RamTest Pro", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
+        private FullReportContext BuildCurrentReportContext(FaultDiagnosis diag)
+        {
+            var mem = HardwareInfo.GetMemoryStatus();
+            string runSt = diag.TotalErrors > 0 ? "FAIL" : ((_lastWhea != null && _lastWhea.TotalEvents > 0) ? "WHEA" : (_lastRunStopped ? "STOPPED" : "PASS"));
+            return new FullReportContext
+            {
+                CaseId = _txtCaseId != null ? _txtCaseId.Text.Trim() : "",
+                RunStatus = runSt,
+                ModeName = _cmbLoopMode != null && _cmbLoopMode.SelectedItem != null ? _cmbLoopMode.SelectedItem.ToString() : "MAX 100%",
+                Machine = _machine,
+                Memory = mem,
+                Sticks = _sticks,
+                Diagnosis = diag,
+                Whea = _lastWhea,
+                Errors = _engine.Errors,
+                Patterns = _engine.PatternResults,
+                Benchmark = _engine.LastBenchmark,
+                Latency = _engine.LastLatencyLadder,
+                TestedMB = _lastTestedMB,
+                CoveragePct = _engine.LastCoveragePercent,
+                ReclaimedMB = _engine.LastReclaimedMB,
+                AvgSpeedMBps = _engine.LastAverageSpeedMBps,
+                DurationSeconds = _lastElapsed.TotalSeconds,
+                UsedAwe = _engine.LastRunUsedAwe
+            };
+        }
+
         private async void OnShareClick(object sender, EventArgs e)
         {
             _btnShare.Enabled = false;
             _btnShare.Text = "Đang gửi...";
             try
             {
-                var mem = HardwareInfo.GetMemoryStatus();
                 var diag = _engine.AnalyzeErrors(_lastWhea, _sticks.Count);
-                string caseId = _txtCaseId != null ? _txtCaseId.Text.Trim() : "";
-                var res = await DiagnosticsReporter.UploadShareReportAsync(
-                    caseId, _machine, mem, _sticks, diag, _lastWhea,
-                    _engine.PatternResults, _engine.LastBenchmark, _engine.LastLatencyLadder,
-                    _lastTestedMB, _engine.LastCoveragePercent);
+                var res = (_lastCloudReport != null && _lastCloudReport.Success)
+                    ? _lastCloudReport
+                    : await DiagnosticsReporter.UploadFullReportAsync(BuildCurrentReportContext(diag), true);
+                _lastCloudReport = res;
 
                 if (!res.Success)
                 {
-                    MessageBox.Show("Không thể tạo link báo cáo: " + res.Error, "RamTest Pro", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show("Chưa gửi được lúc này (đã tự lưu hàng đợi gửi bù khi có mạng): " + res.Error, "RamTest Pro", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
 
                 try { Clipboard.SetText(res.Url); } catch { }
                 MessageBox.Show(
-                    string.Format("Đã tạo link báo cáo (đã copy sẵn vào Clipboard):\n\nMã tra cứu: {0}\nLink: {1}\n\nBạn có thể dán trực tiếp link này gửi Zalo cho kỹ thuật viên!", res.Code, res.Url),
-                    "Gửi báo cáo thành công",
+                    string.Format("Đã tạo & lưu báo cáo đầy đủ lên Web (đã copy sẵn link):\n\nMã tra cứu: {0}\nLink: {1}", res.Code, res.Url),
+                    "Báo cáo trực tuyến RamTest Pro",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
                 try { Process.Start(res.Url); } catch { }

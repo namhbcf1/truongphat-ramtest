@@ -49,3 +49,5 @@ CREATE TABLE IF NOT EXISTS reports (
   created_at INTEGER DEFAULT (unixepoch())
 );
 CREATE INDEX IF NOT EXISTS idx_reports_created ON reports(created_at);
+CREATE INDEX IF NOT EXISTS idx_reports_case ON reports(case_id);
+CREATE INDEX IF NOT EXISTS idx_reports_model ON reports(model);

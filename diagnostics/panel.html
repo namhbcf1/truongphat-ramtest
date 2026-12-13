@@ -3,87 +3,132 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sổ lỗi &amp; Tra cứu · RamTest Pro</title>
+<title>Trung tâm Chẩn đoán &amp; Mọi lần test · RamTest Pro</title>
 <style>
   *{box-sizing:border-box}
-  body{margin:0;background:#0b1120;color:#e2e8f0;font:14.5px/1.55 "Segoe UI",system-ui,sans-serif}
-  header{background:#0f172a;border-bottom:1px solid #1e293b}
-  nav,main{width:min(1220px,94%);margin:auto}
+  body{margin:0;background:#0b1120;color:#e2e8f0;font:14px/1.55 "Segoe UI",system-ui,sans-serif}
+  header{background:#0f172a;border-bottom:1px solid #1e293b;position:sticky;top:0;z-index:10}
+  nav,main{width:min(1280px,95%);margin:auto}
   nav,.bar,.controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-  nav{height:64px;font-weight:700}
+  nav{min-height:64px;padding:8px 0;font-weight:700}
   nav b{color:#38bdf8;font-size:18px;letter-spacing:.03em}
-  nav span{color:#94a3b8;font-weight:400}
+  nav span{color:#94a3b8;font-weight:400;font-size:13px}
   .space{flex:1}
-  main{padding:22px 0 60px}
+  main{padding:20px 0 60px}
   button,input,select{font:inherit;border:1px solid #2a3958;background:#172136;color:#f1f5f9;padding:8px 12px;border-radius:8px}
   button,select{cursor:pointer}
   button.primary{background:#0ea5e9;color:#0b1120;border-color:#0ea5e9;font-weight:700}
-  button.tab{background:#131c31;color:#94a3b8}
+  button.tab{background:#131c31;color:#94a3b8;font-weight:600}
   button.tab.active{background:#1e3a8a;color:#fff;border-color:#3b82f6}
-  .metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0}
-  .card{background:#172136;border:1px solid #2a3958;border-radius:12px;padding:16px}
-  .card small{color:#94a3b8;display:block;font-size:12px}
+  .metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+  .card{background:#172136;border:1px solid #2a3958;border-radius:12px;padding:16px;margin-bottom:14px}
+  .card small{color:#94a3b8;display:block;font-size:11.5px;text-transform:uppercase}
   .card strong{font-size:26px;color:#38bdf8}
-  table{width:100%;border-collapse:collapse;margin-top:10px}
-  th,td{border-bottom:1px solid #24324d;padding:10px 8px;text-align:left;font-size:13px;vertical-align:top}
-  th{color:#94a3b8;font-weight:600}
-  .tag{display:inline-block;padding:2px 8px;border-radius:6px;font-size:12px;font-weight:600}
-  .open,.again{background:#451a1a;color:#fca5a5}
-  .working{background:#1e3a5f;color:#93c5fd}
+  table{width:100%;border-collapse:collapse;margin-top:8px}
+  th,td{border-bottom:1px solid #24324d;padding:9px 8px;text-align:left;font-size:13px;vertical-align:top}
+  th{color:#94a3b8;font-weight:600;white-space:nowrap}
+  tr:hover td{background:#1c2942}
+  .tbl-wrap{overflow-x:auto}
+  .tag{display:inline-block;padding:2px 8px;border-radius:6px;font-size:11.5px;font-weight:700;white-space:nowrap}
+  .PASS{background:#143a2b;color:#6ee7b7}
+  .FAIL,.open,.again{background:#451a1a;color:#fca5a5}
+  .WHEA,.STOPPED,.working{background:#422c0c;color:#fcd34d}
   .fixed{background:#143a2b;color:#6ee7b7}
   .muted{color:#94a3b8;font-size:12.5px}
-  a{color:#38bdf8;text-decoration:none;font-weight:600}
+  a{color:#38bdf8;text-decoration:none;font-weight:700}
+  a:hover{text-decoration:underline}
+  .chip-bars{display:grid;grid-template-columns:repeat(8,1fr);gap:8px;margin-top:10px}
+  .chip-box{background:#0f172a;border:1px solid #2a3958;border-radius:8px;padding:10px;text-align:center}
+  .chip-box b{display:block;font-size:15px}
+  .trend{display:flex;align-items:flex-end;gap:4px;height:46px;margin-top:6px}
+  .trend i{flex:1;min-height:3px;border-radius:2px 2px 0 0;background:#34d399}
+  .trend i.has-err{background:#f87171}
   [hidden]{display:none!important}
+  @media(max-width:850px){.metrics{grid-template-columns:1fr 1fr}.chip-bars{grid-template-columns:repeat(4,1fr)}}
 </style>
 </head>
 <body>
 <header>
   <nav>
     <b>RAMTEST PRO</b>
-    <span>/ Trung tâm Sổ lỗi &amp; Báo cáo</span>
+    <span>/ Mọi lần test · Sổ lỗi · Chẩn đoán</span>
     <div class="space"></div>
-    <button id="tIssues" class="tab active">Sổ lỗi</button>
-    <button id="tReports" class="tab">Báo cáo khách (/r/)</button>
-    <button id="tHw" class="tab">Thống kê phần cứng</button>
-    <select id="days"><option value="1">24 giờ</option><option value="7" selected>7 ngày</option><option value="30">30 ngày</option></select>
+    <button id="tRuns" class="tab active">📋 Mọi lần test</button>
+    <button id="tIssues" class="tab">🚨 Sổ lỗi &amp; BSOD</button>
+    <button id="tStats" class="tab">🧩 Chip &amp; Phần cứng</button>
+    <button id="tLookup" class="tab">🔍 Tra cứu mã</button>
+    <select id="days"><option value="1">24 giờ</option><option value="7">7 ngày</option><option value="30" selected>30 ngày</option><option value="90">90 ngày</option></select>
     <button id="reload" class="primary">Làm mới</button>
   </nav>
 </header>
 <main>
   <div class="metrics">
-    <div class="card"><small>Tổng sự kiện lỗi</small><strong id="mTotal">0</strong></div>
-    <div class="card"><small>Crash / BSOD Recovery</small><strong id="mCrash" style="color:#f87171">0</strong></div>
-    <div class="card"><small>Lỗi RAM / WHEA</small><strong id="mRam" style="color:#fbbf24">0</strong></div>
-    <div class="card"><small>Báo cáo ca sửa (/r/)</small><strong id="mReports" style="color:#34d399">0</strong></div>
+    <div class="card"><small>Tổng lượt test</small><strong id="mRuns">0</strong><span class="muted" id="mPassRate">--</span></div>
+    <div class="card"><small>Ca phát hiện LỖI RAM / WHEA</small><strong id="mFailRuns" style="color:#f87171">0</strong><span class="muted">Bấm lọc "Chỉ ca LỖI" để xem</span></div>
+    <div class="card"><small>Crash App / BSOD Recovery</small><strong id="mCrash" style="color:#fbbf24">0</strong><span class="muted">Sự kiện sự cố phần mềm</span></div>
+    <div class="card"><small>Xu hướng theo ngày (Xanh=Đạt · Đỏ=Có lỗi)</small><div id="trend" class="trend"></div></div>
   </div>
 
-  <div id="vIssues" class="card">
+  <!-- TAB 1: ALL TEST RUNS -->
+  <div id="vRuns" class="card">
     <div class="controls" style="margin-bottom:10px">
-      <input id="q" type="search" placeholder="Tìm mã lỗi, CPU, RAM, dòng máy, chi tiết..." style="min-width:260px;flex:1">
-      <select id="fCode"><option value="">Mọi loại lỗi</option></select>
-      <select id="fVer"><option value="">Mọi phiên bản</option></select>
+      <input id="qRun" type="search" placeholder="Tìm mã TP-XXXXXX, mã ca, tên máy, CPU, RAM, chip lỗi (C1..C8)..." style="min-width:260px;flex:1">
+      <select id="fStatus">
+        <option value="">Tất cả kết quả</option>
+        <option value="ERR">Chỉ ca CÓ LỖI (FAIL / WHEA)</option>
+        <option value="PASS">Chỉ ca ĐẠT (PASS)</option>
+        <option value="STOPPED">Dừng giữa chừng</option>
+      </select>
+      <button id="btnCsv">⬇ Xuất CSV (Excel)</button>
     </div>
-    <table>
-      <thead><tr><th>Thời gian</th><th>Loại</th><th>Phiên bản</th><th>Cấu hình &amp; RAM</th><th>Chi tiết</th><th>SL</th><th>Trạng thái</th></tr></thead>
-      <tbody id="tbIssues"></tbody>
-    </table>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr><th>Báo cáo (HTML)</th><th>Mã ca</th><th>Thời gian</th><th>Máy &amp; Cấu hình</th><th>Độ phủ test</th><th>Tốc độ / TG</th><th>Chip lỗi</th><th>Điểm</th><th>Kết quả</th></tr>
+        </thead>
+        <tbody id="tbRuns"></tbody>
+      </table>
+    </div>
   </div>
 
-  <div id="vReports" class="card" hidden>
+  <!-- TAB 2: APP CRASHES & BSOD -->
+  <div id="vIssues" class="card" hidden>
     <div class="controls" style="margin-bottom:10px">
-      <input id="qRep" type="search" placeholder="Tìm mã tra cứu TP-XXXXXX, mã ca sửa, tên máy..." style="min-width:260px;flex:1">
+      <input id="qIss" type="search" placeholder="Tìm mã lỗi, CPU, RAM, dòng máy, chi tiết..." style="min-width:260px;flex:1">
+      <select id="fCode"><option value="">Mọi loại sự cố</option></select>
     </div>
-    <table>
-      <thead><tr><th>Mã tra cứu</th><th>Mã ca</th><th>Thời gian</th><th>Máy &amp; CPU</th><th>Độ phủ test</th><th>Điểm</th><th>Lỗi / WHEA</th><th>Phân loại</th></tr></thead>
-      <tbody id="tbReports"></tbody>
-    </table>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Thời gian</th><th>Loại sự cố</th><th>Phiên bản</th><th>Máy &amp; RAM</th><th>Chi tiết</th><th>SL</th><th>Trạng thái</th></tr></thead>
+        <tbody id="tbIssues"></tbody>
+      </table>
+    </div>
   </div>
 
-  <div id="vHw" class="card" hidden>
-    <table>
-      <thead><tr><th>Dòng máy</th><th>CPU</th><th>RAM</th><th>Mainboard</th><th>Tổng lượt</th><th>Ca lỗi RAM</th><th>Điểm thấp nhất</th></tr></thead>
-      <tbody id="tbHw"></tbody>
-    </table>
+  <!-- TAB 3: CHIP & HARDWARE STATS -->
+  <div id="vStats" hidden>
+    <div class="card">
+      <small>Phân bố tổng số lỗi theo 8 Chip / Byte Lane (C1 → C8)</small>
+      <div id="chipBars" class="chip-bars"></div>
+    </div>
+    <div class="card">
+      <small>Thống kê theo Hãng sản xuất RAM</small>
+      <div class="tbl-wrap"><table><thead><tr><th>Hãng RAM</th><th>Tổng lượt test</th><th>Số ca lỗi</th><th>Tỷ lệ lỗi</th></tr></thead><tbody id="tbMfg"></tbody></table></div>
+    </div>
+    <div class="card">
+      <small>Thống kê theo Dòng máy &amp; CPU</small>
+      <div class="tbl-wrap"><table><thead><tr><th>Dòng máy</th><th>CPU</th><th>Tổng lượt</th><th>Ca lỗi RAM</th><th>Độ phủ TB</th><th>Điểm thấp nhất</th></tr></thead><tbody id="tbHw"></tbody></table></div>
+    </div>
+  </div>
+
+  <!-- TAB 4: QUICK LOOKUP -->
+  <div id="vLookup" class="card" hidden>
+    <h2 style="margin-top:0;color:#38bdf8">Tra cứu nhanh báo cáo theo Mã (TP-XXXXXX)</h2>
+    <p class="muted">Nhập mã báo cáo từ khách hàng hoặc tem máy để mở trực tiếp trang HTML đầy đủ sơ đồ chip &amp; kết quả 12 bài test.</p>
+    <div class="controls">
+      <input id="lookupCode" placeholder="Ví dụ: TP-J8EY6P" style="width:260px;font-weight:700;text-transform:uppercase">
+      <button id="btnGoLookup" class="primary">Mở báo cáo đầy đủ →</button>
+    </div>
   </div>
 </main>
 <script>
@@ -96,94 +141,177 @@ const LABELS = {
   update_apply:'Lỗi áp dụng update', test:'Báo cáo thử'
 };
 const STATES = { open:'Mới', working:'Đang xử lý', fixed:'Đã sửa', again:'Tái diễn' };
-let issues = [], reports = [], hw = [];
+let runs = [], issues = [], hw = [], stats = { chip_totals:[0,0,0,0,0,0,0,0], manufacturers:[] };
 const fmtTime = sec => new Date(sec * 1000).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+const fmtDur = s => { s = Math.max(0, Math.floor(s||0)); return [Math.floor(s/3600), Math.floor((s%3600)/60), s%60].map(x=>String(x).padStart(2,'0')).join(':'); };
 
 function switchTab(name) {
-  ['Issues','Reports','Hw'].forEach(t => {
+  ['Runs','Issues','Stats','Lookup'].forEach(t => {
     $('v'+t).hidden = t !== name;
     $('t'+t).classList.toggle('active', t === name);
   });
 }
+$('tRuns').onclick = () => switchTab('Runs');
 $('tIssues').onclick = () => switchTab('Issues');
-$('tReports').onclick = () => switchTab('Reports');
-$('tHw').onclick = () => switchTab('Hw');
+$('tStats').onclick = () => switchTab('Stats');
+$('tLookup').onclick = () => switchTab('Lookup');
+$('btnGoLookup').onclick = () => {
+  const c = $('lookupCode').value.trim().toUpperCase();
+  if (c) window.open('/r/' + encodeURIComponent(c), '_blank');
+};
 
 async function load() {
   $('reload').disabled = true;
   try {
     const d = $('days').value;
-    const [r1, r2, r3] = await Promise.all([
-      fetch('/api/overview?days=' + d).then(r => r.json()),
-      fetch('/api/reports').then(r => r.json()),
-      fetch('/api/hardware?days=' + d).then(r => r.json())
+    const [r1, r2, r3, r4] = await Promise.all([
+      fetch('/api/reports?days=' + d).then(r => r.json()),
+      fetch('/api/overview?days=' + (d === '90' ? '30' : d)).then(r => r.json()),
+      fetch('/api/hardware?days=' + d).then(r => r.json()),
+      fetch('/api/stats?days=' + d).then(r => r.json())
     ]);
-    issues = r1.rows || [];
-    reports = r2.rows || [];
+    runs = r1.rows || [];
+    issues = r2.rows || [];
     hw = r3.rows || [];
-    fillSelect('fCode', 'Mọi loại lỗi', 'code');
-    fillSelect('fVer', 'Mọi phiên bản', 'version');
+    stats = r4 || stats;
+    const fc = $('fCode'), cur = fc.value;
+    fc.replaceChildren(new Option('Mọi loại sự cố', ''));
+    [...new Set(issues.map(r => r.code).filter(Boolean))].sort().forEach(v => fc.add(new Option(LABELS[v]||v, v)));
+    fc.value = cur;
     render();
   } finally { $('reload').disabled = false; }
 }
 
-function fillSelect(id, label, field) {
-  const el = $(id), cur = el.value;
-  el.replaceChildren(new Option(label, ''));
-  [...new Set(issues.map(r => r[field]).filter(Boolean))].sort().forEach(v => el.add(new Option(v, v)));
-  el.value = cur;
+function getFilteredRuns() {
+  const q = $('qRun').value.trim().toLowerCase(), fs = $('fStatus').value;
+  return runs.filter(r => {
+    const hasErr = r.total_errors > 0 || r.whea_errors > 0 || r.run_status === 'FAIL' || r.run_status === 'WHEA';
+    if (fs === 'ERR' && !hasErr) return false;
+    if (fs === 'PASS' && (hasErr || r.run_status === 'STOPPED')) return false;
+    if (fs === 'STOPPED' && r.run_status !== 'STOPPED') return false;
+    return [r.share_code, r.case_id, r.model, r.cpu, r.ram, r.bad_chips, r.classification, r.run_status].join(' ').toLowerCase().includes(q);
+  });
 }
 
 function render() {
-  const q = $('q').value.trim().toLowerCase(), fc = $('fCode').value, fv = $('fVer').value;
-  const fIss = issues.filter(r => (!fc || r.code === fc) && (!fv || r.version === fv) &&
-    [r.code, LABELS[r.code], r.model, r.cpu, r.ram, r.chip_lanes, r.detail].join(' ').toLowerCase().includes(q));
+  const fRuns = getFilteredRuns();
+  const failCount = runs.filter(r => r.total_errors > 0 || r.whea_errors > 0).length;
+  const passPct = runs.length ? Math.round(((runs.length - failCount) * 100) / runs.length) : 100;
+  $('mRuns').textContent = runs.length;
+  $('mPassRate').textContent = 'Tỷ lệ đạt: ' + passPct + '%';
+  $('mFailRuns').textContent = failCount;
+  $('mCrash').textContent = issues.filter(r => ['panic','bsod_recovery','engine_error'].includes(r.code)).reduce((s,r)=>s+r.n, 0);
 
-  $('mTotal').textContent = fIss.reduce((s, r) => s + r.n, 0);
-  $('mCrash').textContent = fIss.filter(r => ['panic','bsod_recovery','engine_error'].includes(r.code)).reduce((s, r) => s + r.n, 0);
-  $('mRam').textContent = fIss.filter(r => ['ram_fault','whea_fault'].includes(r.code)).reduce((s, r) => s + r.n, 0);
-  $('mReports').textContent = reports.length;
-
-  const tb1 = $('tbIssues'); tb1.replaceChildren();
-  for (const r of fIss) {
-    const tr = document.createElement('tr');
-    [fmtTime(r.last), (LABELS[r.code]||r.code)+(r.chip_lanes?' ['+r.chip_lanes+']':''), 'v'+r.version+' (Win '+r.build+')',
-     [r.model, r.cpu, r.ram].filter(Boolean).join(' · '), r.detail||'--', String(r.n), null].forEach((val, i) => {
-      const td = document.createElement('td');
-      if (i === 6) { const s = document.createElement('span'); s.className = 'tag '+(r.state||'open'); s.textContent = STATES[r.state]||'Mới'; td.appendChild(s); }
-      else td.textContent = val;
-      tr.appendChild(td);
-    });
-    tb1.appendChild(tr);
+  // Trend graph
+  const byDay = {};
+  for (const r of runs) {
+    if (!byDay[r.day]) byDay[r.day] = { n: 0, err: 0 };
+    byDay[r.day].n++;
+    if (r.total_errors > 0 || r.whea_errors > 0) byDay[r.day].err++;
+  }
+  const daysBack = Math.min(30, Number($('days').value));
+  const maxDay = Math.max(1, ...Object.values(byDay).map(x => x.n));
+  const trEl = $('trend'); trEl.replaceChildren();
+  for (let i = daysBack - 1; i >= 0; i--) {
+    const day = new Date(Date.now() + 25200000 - i * 86400000).toISOString().slice(0, 10);
+    const info = byDay[day] || { n: 0, err: 0 };
+    const bar = document.createElement('i');
+    bar.style.height = Math.max(6, Math.round((info.n / maxDay) * 100)) + '%';
+    if (info.err > 0) bar.className = 'has-err';
+    if (info.n === 0) bar.style.background = '#24324d';
+    bar.title = day + ': ' + info.n + ' lượt (' + info.err + ' lỗi)';
+    trEl.appendChild(bar);
   }
 
-  const qr = $('qRep').value.trim().toLowerCase();
-  const tb2 = $('tbReports'); tb2.replaceChildren();
-  for (const r of reports.filter(x => [x.share_code, x.case_id, x.model, x.cpu, x.classification].join(' ').toLowerCase().includes(qr))) {
+  // Runs Table
+  const tbR = $('tbRuns'); tbR.replaceChildren();
+  if (!fRuns.length) {
+    const tr = document.createElement('tr'); const td = document.createElement('td');
+    td.colSpan = 9; td.className = 'muted'; td.textContent = 'Chưa có lượt test nào khớp bộ lọc.';
+    tr.appendChild(td); tbR.appendChild(tr);
+  }
+  for (const r of fRuns) {
     const tr = document.createElement('tr');
     const td0 = document.createElement('td');
-    const a = document.createElement('a'); a.href = '/r/' + r.share_code; a.textContent = r.share_code; a.target = '_blank';
+    const a = document.createElement('a'); a.href = '/r/' + r.share_code; a.textContent = '📄 ' + r.share_code; a.target = '_blank';
     td0.appendChild(a); tr.appendChild(td0);
-    [r.case_id||'--', fmtTime(r.created_at), r.model+' · '+r.cpu,
-     r.tested_mb+' MB ('+Number(r.coverage_pct||0).toFixed(0)+'%)', r.health_score+'/100',
-     r.total_errors+' / '+r.whea_errors, r.classification||'--'].forEach(v => {
-      const td = document.createElement('td'); td.textContent = v; tr.appendChild(td);
+    [r.case_id||'--', fmtTime(r.created_at), [r.model, r.cpu, r.ram].filter(Boolean).join(' · '),
+     r.tested_mb+' MB ('+Number(r.coverage_pct||0).toFixed(0)+'%)',
+     (r.avg_speed ? Number(r.avg_speed).toFixed(0)+' MB/s' : '--') + ' · ' + fmtDur(r.duration_sec),
+     r.bad_chips || 'OK', r.health_score + '/100', null].forEach((val, idx) => {
+      const td = document.createElement('td');
+      if (idx === 7) {
+        const sp = document.createElement('span');
+        const st = r.total_errors > 0 ? 'FAIL' : (r.whea_errors > 0 ? 'WHEA' : r.run_status);
+        sp.className = 'tag ' + st;
+        sp.textContent = st === 'FAIL' ? ('LỖI (' + r.total_errors + ')') : (st === 'WHEA' ? ('WHEA (' + r.whea_errors + ')') : (st === 'STOPPED' ? 'DỪNG' : 'PASS'));
+        td.appendChild(sp);
+      } else {
+        td.textContent = val;
+        if (idx === 5 && r.bad_chips) { td.style.color = '#f87171'; td.style.fontWeight = '700'; }
+      }
+      tr.appendChild(td);
     });
-    tb2.appendChild(tr);
+    tbR.appendChild(tr);
   }
 
-  const tb3 = $('tbHw'); tb3.replaceChildren();
+  // Issues Table
+  const qi = $('qIss').value.trim().toLowerCase(), fc = $('fCode').value;
+  const tbI = $('tbIssues'); tbI.replaceChildren();
+  for (const r of issues.filter(x => (!fc || x.code === fc) && [x.code, LABELS[x.code], x.model, x.cpu, x.ram, x.detail].join(' ').toLowerCase().includes(qi))) {
+    const tr = document.createElement('tr');
+    [fmtTime(r.last), (LABELS[r.code]||r.code)+(r.chip_lanes?' ['+r.chip_lanes+']':''), 'v'+r.version+' (Win '+r.build+')',
+     [r.model, r.cpu, r.ram].filter(Boolean).join(' · '), r.detail||'--', String(r.n), null].forEach((v, idx) => {
+      const td = document.createElement('td');
+      if (idx === 6) { const s = document.createElement('span'); s.className = 'tag '+(r.state||'open'); s.textContent = STATES[r.state]||'Mới'; td.appendChild(s); }
+      else td.textContent = v;
+      tr.appendChild(td);
+    });
+    tbI.appendChild(tr);
+  }
+
+  // Chip Bars + Mfg + HW
+  const cb = $('chipBars'); cb.replaceChildren();
+  (stats.chip_totals || [0,0,0,0,0,0,0,0]).forEach((cnt, idx) => {
+    const d = document.createElement('div'); d.className = 'chip-box';
+    if (cnt > 0) d.style.borderColor = '#f87171';
+    d.innerHTML = `<b style="color:${cnt>0?'#f87171':'#34d399'}">C${idx+1}</b><span class="muted">bit ${idx*8}-${idx*8+7}</span><div style="margin-top:4px;font-weight:700">${cnt} lỗi</div>`;
+    cb.appendChild(d);
+  });
+
+  const tbM = $('tbMfg'); tbM.replaceChildren();
+  for (const m of stats.manufacturers || []) {
+    const tr = document.createElement('tr');
+    const rate = m.total ? ((m.failed * 100) / m.total).toFixed(1) + '%' : '0%';
+    [m.mfg, String(m.total), String(m.failed), rate].forEach(v => { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); });
+    tbM.appendChild(tr);
+  }
+
+  const tbH = $('tbHw'); tbH.replaceChildren();
   for (const r of hw) {
     const tr = document.createElement('tr');
-    [r.model, r.cpu, r.ram, r.board, String(r.n), String(r.fault_count||0), (r.min_score??100)+'/100'].forEach(v => {
+    [r.model, r.cpu, String(r.total_runs), String(r.fault_runs||0), Number(r.avg_cov||0).toFixed(0)+'%', (r.min_score??100)+'/100'].forEach(v => {
       const td = document.createElement('td'); td.textContent = v; tr.appendChild(td);
     });
-    tb3.appendChild(tr);
+    tbH.appendChild(tr);
   }
 }
 
+$('btnCsv').onclick = () => {
+  const f = getFilteredRuns();
+  const header = ['MaBaoCao','MaCa','ThoiGian','May','CPU','RAM','DaTestMB','DoPhuPct','ChipLoi','LoiRAM','WHEA','Diem','KetQua','Link'];
+  const lines = [header.join(',')];
+  for (const r of f) {
+    lines.push([r.share_code, r.case_id, fmtTime(r.created_at), r.model, r.cpu, r.ram, r.tested_mb, r.coverage_pct, r.bad_chips, r.total_errors, r.whea_errors, r.health_score, r.run_status, location.origin+'/r/'+r.share_code]
+      .map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(','));
+  }
+  const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'RamTestPro_BaoCao.csv'; a.click();
+};
+
 $('reload').onclick = load; $('days').onchange = load;
-$('q').oninput = render; $('fCode').onchange = render; $('fVer').onchange = render; $('qRep').oninput = render;
+$('qRun').oninput = render; $('fStatus').onchange = render;
+$('qIss').oninput = render; $('fCode').onchange = render;
 load();
 </script>
 </body>

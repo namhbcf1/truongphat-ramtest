@@ -46,7 +46,7 @@ export function validEvent(e, now) {
   return true;
 }
 
-async function readJson(req, maxBytes = 4096) {
+async function readJson(req, maxBytes = 65536) {
   if (!req.headers.get('content-type')?.startsWith('application/json') || !req.body) return null;
   const reader = req.body.getReader();
   const dec = new TextDecoder();
@@ -87,47 +87,99 @@ function genShareCode() {
   return out;
 }
 
-function renderPublicReportPage(row) {
+function fmtDur(sec) {
+  const s = Math.max(0, Math.floor(Number(sec || 0)));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  return [h, m, r].map(x => String(x).padStart(2, '0')).join(':');
+}
+
+function renderPublicReportPage(row, relatedRuns = []) {
   let p = {};
   try { p = JSON.parse(row.payload_json || '{}'); } catch {}
   const lanes = Array.isArray(p.lane_errors) && p.lane_errors.length === 8 ? p.lane_errors : [0,0,0,0,0,0,0,0];
+  const badBits = new Set(Array.isArray(p.bad_bits) ? p.bad_bits : []);
   const sticks = Array.isArray(p.sticks) ? p.sticks : [];
   const patterns = Array.isArray(p.patterns) ? p.patterns : [];
+  const errors = Array.isArray(p.errors) ? p.errors : [];
+  const recs = Array.isArray(p.recommendations) ? p.recommendations : [];
+  const details = Array.isArray(p.details) ? p.details : [];
   const bench = p.bench || {};
   const lat = Array.isArray(p.latency) ? p.latency : [];
+  const statusTag = p.run_status || (row.total_errors > 0 ? 'FAIL' : (row.whea_errors > 0 ? 'WHEA' : 'PASS'));
   const scoreColor = row.health_score >= 90 ? '#34d399' : (row.health_score >= 60 ? '#fbbf24' : '#f87171');
 
+  // Dual-Rank PCB SVG
   let svgChips = '';
   for (let side = 0; side < 2; side++) {
     const yOff = side * 105;
-    svgChips += `<text x="14" y="${yOff + 14}" fill="#94a3b8" font-size="11" font-weight="bold">${side === 0 ? 'Mặt trước (Rank 0)' : 'Mặt sau (Rank 1 — Cặp DQ)'}</text>`;
+    svgChips += `<text x="14" y="${yOff + 14}" fill="#94a3b8" font-size="11" font-weight="bold">${side === 0 ? 'Mặt trước (Rank 0 — C1 → C8)' : 'Mặt sau (Rank 1 — Cặp DQ đối diện C1B → C8B)'}</text>`;
     svgChips += `<rect x="10" y="${yOff + 20}" width="820" height="78" rx="8" fill="#0e3026" stroke="#227858" stroke-width="2"/>`;
     for (let i = 0; i < 8; i++) {
       const cnt = lanes[i] || 0;
-      const fill = cnt > 0 ? (side === 1 ? '#78350f' : '#7f1d1d') : '#161c26';
-      const stroke = cnt > 0 ? (side === 1 ? '#fbbf24' : '#f87171') : '#34d399';
+      const suspect = cnt > 0 && (side === 1 || sticks.length > 1);
+      const fill = cnt > 0 ? (suspect ? '#78350f' : '#7f1d1d') : '#161c26';
+      const stroke = cnt > 0 ? (suspect ? '#fbbf24' : '#f87171') : '#34d399';
       const x = 30 + i * 98;
       svgChips += `<rect x="${x}" y="${yOff + 29}" width="86" height="54" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="2"/>`;
       svgChips += `<text x="${x + 43}" y="${yOff + 48}" fill="#fff" font-size="13" font-weight="bold" text-anchor="middle">${side === 0 ? 'C' + (i + 1) : 'C' + (i + 1) + 'B'}</text>`;
       svgChips += `<text x="${x + 43}" y="${yOff + 63}" fill="#cbd5e1" font-size="9.5" text-anchor="middle">bit ${i * 8}-${i * 8 + 7}</text>`;
-      svgChips += `<text x="${x + 43}" y="${yOff + 77}" fill="${cnt > 0 ? '#fca5a5' : '#6ee7b7'}" font-size="9.5" text-anchor="middle">${cnt > 0 ? cnt + ' lỗi' : 'OK'}</text>`;
+      svgChips += `<text x="${x + 43}" y="${yOff + 77}" fill="${cnt > 0 ? (suspect ? '#fde047' : '#fca5a5') : '#6ee7b7'}" font-size="9.5" text-anchor="middle">${cnt > 0 ? cnt + ' lỗi' : 'OK'}</text>`;
     }
   }
 
+  // 64-bit LED Matrix SVG
+  let svgBits = '';
+  for (let bit = 0; bit < 64; bit++) {
+    const r = Math.floor(bit / 16), c = bit % 16;
+    const bx = 12 + c * 51, by = 6 + r * 28;
+    const bad = badBits.has(bit);
+    svgBits += `<rect x="${bx}" y="${by}" width="46" height="22" rx="4" fill="${bad ? '#b91c1c' : '#14532d'}" stroke="${bad ? '#f87171' : '#22c55e'}"/>`;
+    svgBits += `<text x="${bx + 23}" y="${by + 15}" fill="#fff" font-size="10" font-family="Consolas,monospace" font-weight="bold" text-anchor="middle">${String(bit).padStart(2, '0')}</text>`;
+  }
+
+  // Latency Ladder Bar SVG
+  let svgLat = '';
+  if (lat.length) {
+    const maxNs = Math.max(10, ...lat.map(x => Number(x.ns || 0)));
+    const bw = 82, gap = 18;
+    lat.forEach((pt, i) => {
+      const ns = Number(pt.ns || 0);
+      const h = Math.max(8, Math.round((ns / maxNs) * 105));
+      const x = 24 + i * (bw + gap), y = 128 - h;
+      const col = pt.tier === 'L1 Cache' ? '#38bdf8' : (pt.tier === 'L2 Cache' ? '#3b82f6' : (pt.tier === 'L3 Cache' ? '#fbbf24' : '#34d399'));
+      svgLat += `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="4" fill="${col}"/>`;
+      svgLat += `<text x="${x + bw / 2}" y="${y - 5}" fill="#f1f5f9" font-size="11" font-weight="bold" text-anchor="middle">${ns.toFixed(2)}ns</text>`;
+      svgLat += `<text x="${x + bw / 2}" y="144" fill="#94a3b8" font-size="10.5" text-anchor="middle">${esc(pt.label)}</text>`;
+      svgLat += `<text x="${x + bw / 2}" y="158" fill="${col}" font-size="9.5" font-weight="bold" text-anchor="middle">${esc(pt.tier)}</text>`;
+    });
+  }
+
   const sticksHtml = sticks.length
-    ? `<table><tr><th>Khe</th><th>Dung lượng</th><th>Loại</th><th>Tốc độ</th><th>Hãng</th><th>Mã linh kiện</th></tr>${sticks
-        .map(s => `<tr><td>${esc(s.slot)}</td><td>${esc(s.mb)} MB</td><td>${esc(s.type)}</td><td>${esc(s.speed)} MT/s</td><td>${esc(s.mfg)}</td><td>${esc(s.part)}</td></tr>`)
+    ? `<table><tr><th>Khe</th><th>Dung lượng</th><th>Loại</th><th>Tốc độ</th><th>Hãng</th><th>Mã linh kiện</th><th>ECC</th></tr>${sticks
+        .map(s => `<tr><td>${esc(s.slot)}</td><td>${esc(s.mb)} MB</td><td>${esc(s.type)}</td><td>${esc(s.speed)} MT/s</td><td>${esc(s.mfg)}</td><td>${esc(s.part)}</td><td>${s.ecc ? 'Có' : 'Không'}</td></tr>`)
         .join('')}</table>`
-    : '<p class="muted">Không có dữ liệu SMBIOS.</p>';
+    : '<p class="muted">Không đọc được bảng SMBIOS Type 17.</p>';
 
   const patternsHtml = patterns.length
-    ? `<table><tr><th>Vòng</th><th>Bài test</th><th>Thời gian</th><th>Lỗi</th><th>KQ</th></tr>${patterns
-        .map(x => `<tr><td>#${esc(x.pass)}</td><td>${esc(x.name)}</td><td>${Number(x.sec || 0).toFixed(2)}s</td><td>${esc(x.err)}</td><td class="${x.err > 0 ? 'err' : 'ok'}">${x.err > 0 ? 'FAIL' : 'PASS'}</td></tr>`)
+    ? `<table><tr><th>Vòng</th><th>Thuật toán</th><th>Thời gian</th><th>Số lỗi</th><th>Trạng thái</th></tr>${patterns
+        .map(x => `<tr><td>#${esc(x.pass)}</td><td>${esc(x.name)}</td><td>${Number(x.sec || 0).toFixed(2)} s</td><td>${esc(x.err)}</td><td class="${x.err > 0 ? 'err' : 'ok'}">${x.err > 0 ? 'FAIL' : 'PASS'}</td></tr>`)
         .join('')}</table>`
+    : '<p class="muted">Không có bảng lượt test chi tiết.</p>';
+
+  const errorsHtml = errors.length
+    ? `<div class="card"><h2>6. Danh sách địa chỉ lỗi chi tiết (${errors.length} mẫu)</h2><table><tr><th>Giờ</th><th>Bài test</th><th>Địa chỉ ảo</th><th>Vật lý (AWE)</th><th>Kỳ vọng</th><th>Thực tế</th><th>Hướng lật</th><th>Bit</th><th>Chip</th></tr>${errors
+        .map(e => `<tr><td>${esc(e.t)}</td><td>${esc(e.pat)}</td><td><code>${esc(e.va)}</code></td><td><code>${esc(e.pa)}</code></td><td><code>${esc(e.exp)}</code></td><td><code>${esc(e.act)}</code></td><td>${esc(e.flip)}</td><td>${esc(e.bits)}</td><td><b>${esc(e.lane)}</b></td></tr>`)
+        .join('')}</table></div>`
     : '';
 
-  const latHtml = lat.length
-    ? `<table><tr>${lat.map(x => `<th>${esc(x.label)}</th>`).join('')}</tr><tr>${lat.map(x => `<td><b>${Number(x.ns || 0).toFixed(1)} ns</b><br><small>${esc(x.tier)}</small></td>`).join('')}</tr></table>`
+  const badMemHtml = p.badmemory_script
+    ? `<div class="card"><h2>Cứu RAM Onboard — Script Windows BadMemoryList</h2><pre id="bmScript">${esc(p.badmemory_script)}</pre></div>`
+    : '';
+
+  const relatedHtml = relatedRuns.length > 1
+    ? `<div class="card"><h2>Lịch sử đối chiếu (Trước / Sau — cùng Mã ca hoặc Máy)</h2><table><tr><th>Mã báo cáo</th><th>Thời gian</th><th>Độ phủ</th><th>Lỗi / WHEA</th><th>Điểm</th><th>Phân loại</th></tr>${relatedRuns
+        .map(r => `<tr${r.share_code === row.share_code ? ' style="background:#1e3a5f"' : ''}><td><a href="/r/${esc(r.share_code)}">${esc(r.share_code)}</a>${r.share_code === row.share_code ? ' (Đang xem)' : ''}</td><td>${new Date(r.created_at * 1000).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</td><td>${r.tested_mb} MB (${Number(r.coverage_pct || 0).toFixed(0)}%)</td><td class="${r.total_errors > 0 ? 'err' : 'ok'}">${r.total_errors} / ${r.whea_errors}</td><td><b>${r.health_score}/100</b></td><td>${esc(r.classification)}</td></tr>`)
+        .join('')}</table></div>`
     : '';
 
   const dt = new Date((row.created_at || 0) * 1000).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
@@ -136,30 +188,53 @@ function renderPublicReportPage(row) {
   <title>Báo cáo RAM ${esc(row.share_code)} · RamTest Pro</title>
   <style>
   *{box-sizing:border-box}body{margin:0;background:#0b1120;color:#e2e8f0;font:14px/1.55 "Segoe UI",system-ui,sans-serif;padding:18px}
-  .wrap{max-width:980px;margin:auto}.card{background:#172136;border:1px solid #2a3958;border-radius:12px;padding:16px;margin-bottom:14px}
-  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:14px}
+  .wrap{max-width:1040px;margin:auto}.card{background:#172136;border:1px solid #2a3958;border-radius:12px;padding:18px;margin-bottom:14px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:14px}
   .kpi{background:#0f172a;border:1px solid #2a3958;border-radius:10px;padding:12px}.kpi small{color:#94a3b8;display:block;font-size:11px;text-transform:uppercase}.kpi b{font-size:20px;color:#38bdf8}
   h1,h2{color:#38bdf8;margin:0 0 10px}h1{font-size:22px}h2{font-size:16px}
-  table{width:100%;border-collapse:collapse;margin-top:6px;overflow-x:auto;display:block}th,td{border:1px solid #2a3958;padding:7px 9px;text-align:left;font-size:12.5px}th{background:#0f172a;color:#94a3b8}
-  .ok{color:#34d399;font-weight:bold}.err{color:#f87171;font-weight:bold}.muted{color:#94a3b8}
-  .btn{background:#38bdf8;color:#0b1120;border:none;padding:8px 14px;border-radius:8px;font-weight:700;cursor:pointer;float:right}
-  @media print{.btn{display:none}body{background:#fff;color:#000}.card,.kpi{background:#fff;border-color:#ccc}}
+  table{width:100%;border-collapse:collapse;margin-top:6px}th,td{border:1px solid #2a3958;padding:7px 9px;text-align:left;font-size:12.5px}th{background:#0f172a;color:#94a3b8}
+  .tbl-wrap{overflow-x:auto}.ok{color:#34d399;font-weight:bold}.err{color:#f87171;font-weight:bold}.warn{color:#fbbf24;font-weight:bold}.muted{color:#94a3b8}
+  pre{background:#0f172a;border:1px solid #2a3958;padding:12px;border-radius:8px;overflow:auto;color:#34d399;font-size:12px}
+  a{color:#38bdf8;text-decoration:none;font-weight:600}code{color:#7dd3fc}
+  .actions{float:right;display:flex;gap:8px}.btn{background:#38bdf8;color:#0b1120;border:none;padding:8px 14px;border-radius:8px;font-weight:700;cursor:pointer;font-size:13px}.btn.sec{background:#334155;color:#fff}
+  @media print{.actions{display:none}body{background:#fff;color:#000}.card,.kpi,pre{background:#fff;border-color:#ccc;color:#000}th{background:#f1f5f9;color:#000}}
   </style></head><body><div class="wrap">
-  <button class="btn" onclick="window.print()">In / Lưu PDF</button>
-  <h1>Báo cáo chẩn đoán RAM · Mã <code>${esc(row.share_code)}</code></h1>
-  <p class="muted">${row.case_id ? 'Ca sửa: <b>' + esc(row.case_id) + '</b> · ' : ''}Máy: <b>${esc(row.model)}</b> · CPU: <b>${esc(row.cpu)}</b> · ${esc(row.os)} · ${dt} · v${esc(row.version)}</p>
-  <div class="grid">
-    <div class="kpi"><small>Điểm sức khỏe</small><b style="color:${scoreColor}">${row.health_score} / 100</b></div>
-    <div class="kpi"><small>Độ phủ RAM test</small><b>${row.tested_mb} MB</b><small>${Number(row.coverage_pct || 0).toFixed(1)}% của ${Number(row.total_gb || 0).toFixed(1)} GB</small></div>
-    <div class="kpi"><small>Lỗi phần mềm / WHEA</small><b style="color:${row.total_errors + row.whea_errors === 0 ? '#34d399' : '#f87171'}">${row.total_errors} / ${row.whea_errors}</b></div>
-    <div class="kpi"><small>Băng thông (W / R / C)</small><b>${Number(bench.write || 0).toFixed(1)} / ${Number(bench.read || 0).toFixed(1)} GB/s</b><small>Copy: ${Number(bench.copy || 0).toFixed(1)} GB/s</small></div>
+  <div class="actions">
+    <button class="btn sec" onclick="navigator.clipboard&&navigator.clipboard.writeText(location.href);this.textContent='Đã copy link!'">Copy Link</button>
+    <button class="btn" onclick="window.print()">In / Lưu PDF</button>
   </div>
-  <div class="card"><h2>1. Kết luận &amp; Phân loại</h2><p class="${row.total_errors === 0 ? 'ok' : 'err'}">${esc(row.verdict)}</p><p>Phân loại: <b>${esc(row.classification)}</b></p></div>
-  <div class="card"><h2>2. Sơ đồ chip RAM 2 mặt (C1 → C8)</h2><svg width="100%" viewBox="0 0 840 212" xmlns="http://www.w3.org/2000/svg">${svgChips}</svg></div>
-  <div class="card"><h2>3. Thanh RAM (SMBIOS Type 17)</h2>${sticksHtml}</div>
-  ${latHtml ? '<div class="card"><h2>4. Độ trễ Pointer-Chasing (L1 → DRAM)</h2>' + latHtml + '</div>' : ''}
-  ${patternsHtml ? '<div class="card"><h2>5. Chi tiết các bài test (' + patterns.length + ')</h2>' + patternsHtml + '</div>' : ''}
-  <p class="muted" style="text-align:center">RamTest Pro · TRUONGPHAT · <a href="/" style="color:#38bdf8">Mở Sổ lỗi hệ thống</a></p>
+  <h1>Báo cáo chẩn đoán RAM · <code>${esc(row.share_code)}</code> <span class="${row.total_errors === 0 ? 'ok' : 'err'}" style="font-size:15px">[${esc(statusTag)}]</span></h1>
+  <p class="muted">${row.case_id ? 'Mã ca: <b>' + esc(row.case_id) + '</b> · ' : ''}Máy: <b>${esc(row.model)}</b> · CPU: <b>${esc(row.cpu)}</b> · ${esc(row.os)} · ${dt} · v${esc(row.version)}</p>
+  <div class="grid">
+    <div class="kpi"><small>Điểm sức khỏe RAM</small><b style="color:${scoreColor}">${row.health_score} / 100</b><small>${esc(p.mode || 'MAX 100%')}</small></div>
+    <div class="kpi"><small>Độ phủ RAM vật lý</small><b>${row.tested_mb} MB (${Number(row.coverage_pct || 0).toFixed(0)}%)</b><small>Tổng ${Number(row.total_gb || 0).toFixed(1)} GB${p.reclaimed_mb > 0 ? ' · Dọn +' + p.reclaimed_mb + ' MB' : ''}</small></div>
+    <div class="kpi"><small>Tốc độ TB / Thời lượng</small><b>${Number(p.avg_speed || 0).toFixed(0)} MB/s</b><small>Thời gian: ${fmtDur(p.duration_sec)}</small></div>
+    <div class="kpi"><small>Tổng lỗi / WHEA-ECC</small><b style="color:${row.total_errors + row.whea_errors === 0 ? '#34d399' : '#f87171'}">${row.total_errors} / ${row.whea_errors}</b><small>${p.cache_bypass ? 'MOVNTI+CLFLUSH' : 'Managed'} · ${p.awe_active ? 'AWE Physical' : 'VirtualAlloc'}</small></div>
+  </div>
+  <div class="card">
+    <h2>1. Kết luận, Phân loại &amp; Khuyến nghị sửa chữa</h2>
+    <p class="${row.total_errors === 0 ? 'ok' : 'err'}">${esc(row.verdict)}</p>
+    <p>Phân loại: <b>${esc(row.classification)}</b>${p.on_battery ? ' · <span class="warn">⚠ Cảnh báo: Máy test khi đang dùng Pin</span>' : ''}</p>
+    ${details.map(d => `<p>${esc(d)}</p>`).join('')}
+    ${recs.map(r => `<p class="warn">${esc(r)}</p>`).join('')}
+  </div>
+  ${relatedHtml}
+  <div class="card">
+    <h2>2. Sơ đồ thanh RAM 2 mặt (Rank 0 / Rank 1) &amp; Ma trận 64-bit</h2>
+    <svg width="100%" viewBox="0 0 840 212" xmlns="http://www.w3.org/2000/svg">${svgChips}</svg>
+    <svg width="100%" viewBox="0 0 840 120" xmlns="http://www.w3.org/2000/svg" style="margin-top:8px">${svgBits}</svg>
+  </div>
+  <div class="card">
+    <h2>3. Hiệu năng: Băng thông (GB/s) &amp; Độ trễ Pointer-Chasing (L1 → DRAM)</h2>
+    <div class="tbl-wrap"><table><tr><th>Write (MOVNTI)</th><th>Read (64-bit)</th><th>Copy</th><th>Lý thuyết SMBIOS</th></tr>
+    <tr><td><b>${Number(bench.write || 0).toFixed(2)} GB/s</b></td><td><b>${Number(bench.read || 0).toFixed(2)} GB/s</b></td><td><b>${Number(bench.copy || 0).toFixed(2)} GB/s</b></td><td>~${Number(bench.theory || 0).toFixed(1)} GB/s</td></tr></table></div>
+    ${svgLat ? `<svg width="100%" viewBox="0 0 840 165" xmlns="http://www.w3.org/2000/svg" style="margin-top:12px">${svgLat}</svg>` : ''}
+  </div>
+  <div class="card"><h2>4. Thông số thanh RAM (SMBIOS Type 17)</h2><div class="tbl-wrap">${sticksHtml}</div></div>
+  <div class="card"><h2>5. Chi tiết các bài test (${patterns.length} lượt)</h2><div class="tbl-wrap">${patternsHtml}</div></div>
+  ${errorsHtml}
+  ${badMemHtml}
+  <p class="muted" style="text-align:center">RamTest Pro · TRUONGPHAT · <a href="/">← Quay lại Trung tâm Sổ lỗi &amp; Mọi lần test</a></p>
   </div></body></html>`;
 }
 
@@ -173,7 +248,7 @@ export async function handle(req, env, page) {
 
   if (req.method === 'GET' && path === '/v1/config') {
     return Response.json(
-      { latest_version: '1.1.0', notice: '', telemetry_enabled: true },
+      { latest_version: '1.2.0', notice: '', telemetry_enabled: true },
       { headers: HEADERS }
     );
   }
@@ -183,7 +258,21 @@ export async function handle(req, env, page) {
     if (!/^TP-[A-Z0-9]{6}$/.test(code)) return reply(404, 'Mã báo cáo không hợp lệ.');
     const row = await env.DB.prepare('SELECT * FROM reports WHERE share_code = ?').bind(code).first();
     if (!row) return reply(404, 'Không tìm thấy báo cáo hoặc báo cáo đã hết hạn (90 ngày).');
-    return new Response(renderPublicReportPage(row), {
+
+    let related = [];
+    if (row.case_id) {
+      const r = await env.DB.prepare(
+        'SELECT share_code, tested_mb, coverage_pct, total_errors, whea_errors, health_score, classification, created_at FROM reports WHERE case_id = ? ORDER BY created_at DESC LIMIT 10'
+      ).bind(row.case_id).all();
+      related = r.results || [];
+    } else if (row.model) {
+      const r = await env.DB.prepare(
+        'SELECT share_code, tested_mb, coverage_pct, total_errors, whea_errors, health_score, classification, created_at FROM reports WHERE model = ? ORDER BY created_at DESC LIMIT 6'
+      ).bind(row.model).all();
+      related = r.results || [];
+    }
+
+    return new Response(renderPublicReportPage(row, related), {
       headers: { ...HEADERS, 'Content-Type': 'text/html; charset=utf-8' },
     });
   }
@@ -193,10 +282,11 @@ export async function handle(req, env, page) {
   const isOverview = path === '/api/overview' && req.method === 'GET';
   const isHardware = path === '/api/hardware' && req.method === 'GET';
   const isReportsList = path === '/api/reports' && req.method === 'GET';
+  const isStats = path === '/api/stats' && req.method === 'GET';
   const isSummary = path === '/api/summary' && req.method === 'GET';
   const isState = path === '/api/state' && req.method === 'POST';
 
-  if (!isIngest && !isReportCreate && !isOverview && !isHardware && !isReportsList && !isSummary && !isState) {
+  if (!isIngest && !isReportCreate && !isOverview && !isHardware && !isReportsList && !isStats && !isSummary && !isState) {
     return reply(404);
   }
 
@@ -213,7 +303,7 @@ export async function handle(req, env, page) {
   const db = env.DB;
 
   if (isReportCreate) {
-    const body = await readJson(req, 32768);
+    const body = await readJson(req, 65536);
     if (!body || !textOk(body.model || '', 64) || !textOk(body.version || '', 24)) return reply(400);
     const shareCode = genShareCode();
     await db
@@ -225,7 +315,7 @@ export async function handle(req, env, page) {
       .bind(
         shareCode,
         String(body.case_id || '').slice(0, 64),
-        String(body.version || '1.1.0').slice(0, 24),
+        String(body.version || '1.2.0').slice(0, 24),
         String(body.model || 'Windows PC').slice(0, 64),
         String(body.cpu || '').slice(0, 80),
         String(body.os || '').slice(0, 64),
@@ -237,7 +327,7 @@ export async function handle(req, env, page) {
         Math.max(0, Math.floor(Number(body.whea_errors || 0))),
         String(body.classification || '').slice(0, 80),
         String(body.verdict || '').slice(0, 240),
-        JSON.stringify(body).slice(0, 28000)
+        JSON.stringify(body).slice(0, 60000)
       )
       .run();
     return Response.json(
@@ -278,30 +368,91 @@ export async function handle(req, env, page) {
     return reply(204);
   }
 
-  const days = Number(url.searchParams.get('days') || 7);
-  if (![1, 7, 30].includes(days)) return reply(400);
-
-  if (isHardware) {
-    const { results } = await db
-      .prepare(
-        `SELECT model, cpu, ram, board, count(*) n,
-                sum(CASE WHEN code IN ('ram_fault','whea_fault') THEN 1 ELSE 0 END) fault_count,
-                min(health_score) min_score, max(at) last
-         FROM events WHERE at >= unixepoch() - ?
-         GROUP BY model, cpu, ram, board
-         ORDER BY fault_count DESC, n DESC LIMIT 300`
-      )
-      .bind(days * 86400)
-      .all();
-    return Response.json({ rows: results || [] }, { headers: HEADERS });
-  }
+  const days = Number(url.searchParams.get('days') || 30);
+  const safeDays = [1, 7, 30, 90].includes(days) ? days : 30;
 
   if (isReportsList) {
     const { results } = await db
       .prepare(
-        `SELECT share_code, case_id, version, model, cpu, total_gb, tested_mb, coverage_pct, health_score, total_errors, whea_errors, classification, created_at
-         FROM reports ORDER BY created_at DESC LIMIT 100`
+        `SELECT share_code, case_id, version, model, cpu, os, total_gb, tested_mb, coverage_pct,
+                health_score, total_errors, whea_errors, classification, verdict, payload_json, created_at,
+                date(created_at, 'unixepoch', '+7 hours') day
+         FROM reports
+         WHERE created_at >= unixepoch() - ?
+         ORDER BY created_at DESC LIMIT 500`
       )
+      .bind(safeDays * 86400)
+      .all();
+
+    const rows = (results || []).map(r => {
+      let p = {};
+      try { p = JSON.parse(r.payload_json || '{}'); } catch {}
+      const lanes = Array.isArray(p.lane_errors) ? p.lane_errors : [0,0,0,0,0,0,0,0];
+      const badChips = lanes.map((v, i) => v > 0 ? 'C' + (i + 1) : '').filter(Boolean).join(',');
+      const ramSummary = Array.isArray(p.sticks) && p.sticks.length
+        ? `${p.sticks[0].mfg || ''} ${p.sticks[0].type || ''} ${p.sticks[0].speed || ''}MT/s`.trim()
+        : '';
+      return {
+        share_code: r.share_code,
+        case_id: r.case_id,
+        version: r.version,
+        model: r.model,
+        cpu: r.cpu,
+        ram: ramSummary,
+        total_gb: r.total_gb,
+        tested_mb: r.tested_mb,
+        coverage_pct: r.coverage_pct,
+        health_score: r.health_score,
+        total_errors: r.total_errors,
+        whea_errors: r.whea_errors,
+        bad_chips: badChips,
+        run_status: p.run_status || (r.total_errors > 0 ? 'FAIL' : (r.whea_errors > 0 ? 'WHEA' : 'PASS')),
+        duration_sec: p.duration_sec || 0,
+        avg_speed: p.avg_speed || 0,
+        classification: r.classification,
+        day: r.day,
+        created_at: r.created_at,
+      };
+    });
+    return Response.json({ rows }, { headers: HEADERS });
+  }
+
+  if (isStats) {
+    const { results } = await db
+      .prepare('SELECT model, total_errors, whea_errors, health_score, payload_json FROM reports WHERE created_at >= unixepoch() - ? LIMIT 1000')
+      .bind(safeDays * 86400)
+      .all();
+    const chipTotals = [0, 0, 0, 0, 0, 0, 0, 0];
+    const mfgMap = new Map();
+    for (const r of results || []) {
+      let p = {};
+      try { p = JSON.parse(r.payload_json || '{}'); } catch {}
+      if (Array.isArray(p.lane_errors)) {
+        for (let i = 0; i < 8; i++) chipTotals[i] += Number(p.lane_errors[i] || 0);
+      }
+      const mfg = (Array.isArray(p.sticks) && p.sticks.length && p.sticks[0].mfg) ? p.sticks[0].mfg : 'Unknown';
+      const cur = mfgMap.get(mfg) || { mfg, total: 0, failed: 0 };
+      cur.total++;
+      if (r.total_errors > 0 || r.whea_errors > 0) cur.failed++;
+      mfgMap.set(mfg, cur);
+    }
+    return Response.json(
+      { chip_totals: chipTotals, manufacturers: [...mfgMap.values()].sort((a, b) => b.failed - a.failed || b.total - a.total) },
+      { headers: HEADERS }
+    );
+  }
+
+  if (isHardware) {
+    const { results } = await db
+      .prepare(
+        `SELECT model, cpu, count(*) total_runs,
+                sum(CASE WHEN total_errors > 0 OR whea_errors > 0 THEN 1 ELSE 0 END) fault_runs,
+                min(health_score) min_score, round(avg(coverage_pct), 1) avg_cov, max(created_at) last
+         FROM reports WHERE created_at >= unixepoch() - ?
+         GROUP BY model, cpu
+         ORDER BY fault_runs DESC, total_runs DESC LIMIT 300`
+      )
+      .bind(safeDays * 86400)
       .all();
     return Response.json({ rows: results || [] }, { headers: HEADERS });
   }
@@ -319,7 +470,7 @@ export async function handle(req, env, page) {
        GROUP BY e.code, e.line, e.version, e.build, e.model, e.cpu, e.ram, e.board, e.chip_lanes, e.detail, day
        ORDER BY last DESC LIMIT 2000`
     )
-    .bind(days * 86400)
+    .bind(safeDays * 86400)
     .all();
 
   return Response.json({ rows: results || [] }, { headers: HEADERS });

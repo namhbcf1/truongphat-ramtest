@@ -47,17 +47,66 @@ namespace RamTestPro
             var sticks = HardwareInfo.GetSmbiosRamSticks();
             long reclaimed = AweMemoryManager.PurgeStandbyAndWorkingSets();
             var memAfter = HardwareInfo.GetMemoryStatus();
+            double totalMB = memAfter.TotalPhysicalBytes / (1024.0 * 1024.0);
             Console.WriteLine("Standby Purge Test: Before={0} MB -> After={1} MB (Reclaimed: {2:+#;-#;0} MB / Total {3:0.##} GB)",
                 mem.AvailableMB, memAfter.AvailableMB, reclaimed, memAfter.TotalGB);
 
             var engine = new RamTestEngine();
-            var diag = engine.AnalyzeErrors(new WheaErrorSummary(), sticks.Count);
-            var res = DiagnosticsReporter.UploadShareReportAsync(
-                "SMOKE-V110", machine, memAfter, sticks, diag, new WheaErrorSummary(),
-                engine.PatternResults, new BenchmarkResult { WriteGBps = 34.0, ReadGBps = 18.0, CopyGBps = 20.5 },
-                null, memAfter.AvailableMB, (memAfter.AvailableMB * 100.0) / (memAfter.TotalPhysicalBytes / (1024.0 * 1024.0))).GetAwaiter().GetResult();
-            Console.WriteLine("Share Report API: {0} | Code={1} | Url={2} | Err={3}", res.Success ? "PASS" : "FAIL", res.Code, res.Url, res.Error);
-            return res.Success ? 0 : 1;
+            var lat = engine.RunLatencyLadderAsync(CancellationToken.None).GetAwaiter().GetResult();
+            var bench = new BenchmarkResult { WriteGBps = 34.0, ReadGBps = 18.0, CopyGBps = 20.5, TheoreticalGBps = 102.4 };
+
+            // 1) Upload a clean PASS full report
+            var diagPass = engine.AnalyzeErrors(new WheaErrorSummary(), sticks.Count);
+            var resPass = DiagnosticsReporter.UploadFullReportAsync(new FullReportContext
+            {
+                CaseId = "TP-DEMO-PASS",
+                RunStatus = "PASS",
+                ModeName = "1 vòng toàn diện (12 bài)",
+                Machine = machine,
+                Memory = memAfter,
+                Sticks = sticks,
+                Diagnosis = diagPass,
+                Whea = new WheaErrorSummary(),
+                Errors = engine.Errors,
+                Patterns = engine.PatternResults,
+                Benchmark = bench,
+                Latency = lat,
+                TestedMB = memAfter.AvailableMB,
+                CoveragePct = (memAfter.AvailableMB * 100.0) / totalMB,
+                ReclaimedMB = reclaimed,
+                AvgSpeedMBps = 15400.0,
+                DurationSeconds = 18.5,
+                UsedAwe = false
+            }, false).GetAwaiter().GetResult();
+            Console.WriteLine("Share PASS Report: {0} | Code={1} | Url={2}", resPass.Success ? "PASS" : "FAIL", resPass.Code, resPass.Url);
+
+            // 2) Upload a simulated FAIL report (Chip C1 fault with detailed error addresses + BadMemoryList)
+            engine.InjectDemoScenario(0);
+            var diagFail = engine.AnalyzeErrors(new WheaErrorSummary(), sticks.Count);
+            var resFail = DiagnosticsReporter.UploadFullReportAsync(new FullReportContext
+            {
+                CaseId = "TP-DEMO-FAIL-C1",
+                RunStatus = "FAIL",
+                ModeName = "∞ Không giới hạn (Demo C1)",
+                Machine = machine,
+                Memory = memAfter,
+                Sticks = sticks,
+                Diagnosis = diagFail,
+                Whea = new WheaErrorSummary(),
+                Errors = engine.Errors,
+                Patterns = engine.PatternResults,
+                Benchmark = bench,
+                Latency = lat,
+                TestedMB = memAfter.AvailableMB,
+                CoveragePct = (memAfter.AvailableMB * 100.0) / totalMB,
+                ReclaimedMB = reclaimed,
+                AvgSpeedMBps = 14800.0,
+                DurationSeconds = 42.0,
+                UsedAwe = true
+            }, false).GetAwaiter().GetResult();
+            Console.WriteLine("Share FAIL Report: {0} | Code={1} | Url={2}", resFail.Success ? "PASS" : "FAIL", resFail.Code, resFail.Url);
+
+            return resPass.Success && resFail.Success ? 0 : 1;
         }
 
         private static int RunCloudflareTestReport()

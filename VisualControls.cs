@@ -41,6 +41,34 @@ namespace RamTestPro
         }
     }
 
+    public class DarkComboBox : ComboBox
+    {
+        public DarkComboBox()
+        {
+            DrawMode = DrawMode.OwnerDrawFixed;
+            DropDownStyle = ComboBoxStyle.DropDownList;
+            FlatStyle = FlatStyle.Flat;
+            BackColor = Theme.SidebarBg;
+            ForeColor = Theme.TextPrimary;
+            ItemHeight = 26;
+        }
+
+        protected override void OnDrawItem(DrawItemEventArgs e)
+        {
+            if (e.Index < 0) return;
+            bool selected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
+            Color bg = selected ? Color.FromArgb(30, 58, 138) : Theme.SidebarBg;
+            using (var b = new SolidBrush(bg)) e.Graphics.FillRectangle(b, e.Bounds);
+            string text = GetItemText(Items[e.Index]);
+            using (var tb = new SolidBrush(Theme.TextPrimary))
+            using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+            {
+                var r = new Rectangle(e.Bounds.X + 8, e.Bounds.Y, e.Bounds.Width - 12, e.Bounds.Height);
+                e.Graphics.DrawString(text, e.Font, tb, r, sf);
+            }
+        }
+    }
+
     public class RoundedCard : Panel
     {
         public int CornerRadius { get; set; }
@@ -195,7 +223,7 @@ namespace RamTestPro
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
 
-            var padL = 56; var padR = 16; var padT = 34; var padB = 24;
+            var padL = 56; var padR = 16; var padT = 44; var padB = 26;
             var plot = new Rectangle(padL, padT, Math.Max(10, Width - padL - padR), Math.Max(10, Height - padT - padB));
 
             using (var fTitle = new Font("Segoe UI", 10f, FontStyle.Bold))

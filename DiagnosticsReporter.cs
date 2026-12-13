@@ -17,7 +17,7 @@ namespace RamTestPro
     public static class DiagnosticsReporter
     {
         public const string CollectorUrl = "https://truongphatdpi-reports.bangachieu2.workers.dev/v1/events";
-        public const string AppVersion = "1.0.0";
+        public const string AppVersion = "1.0.1";
 
         private static int _osBuild = -1;
         private static string _model;
@@ -198,4 +198,7 @@ namespace RamTestPro
         }
     }
 }
+
+
+
 

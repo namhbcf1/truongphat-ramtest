@@ -29,10 +29,8 @@ namespace RamTestPro
 
         // Page 0: Dashboard
         private RadialGauge _gauge;
-        private NumericUpDown _numMB;
-        private NumericUpDown _numThreads;
-        private NumericUpDown _numPasses;
-        private ComboBox _cmbMode;
+        private Label _lblMaxRamInfo;
+        private ComboBox _cmbLoopMode;
         private Button _btnStart;
         private Button _btnStop;
         private Button _btnExport;
@@ -74,7 +72,6 @@ namespace RamTestPro
         // Page 5: Hardware & WHEA
         private DataGridView _gridSticks;
         private TextBox _txtWhea;
-        private Button _btnCheckWhea;
 
         // Page 6: Logs & Errors
         private TextBox _txtLog;
@@ -82,20 +79,17 @@ namespace RamTestPro
 
         public MainForm()
         {
-            Text = "RamTest Pro v" + Updater.CurrentVersion;
-            Size = new Size(1180, 740);
-            MinimumSize = new Size(1040, 660);
+            Text = "RamTest Pro v" + Updater.CurrentVersion + " — TRUONGPHAT";
+            Size = new Size(1200, 760);
+            MinimumSize = new Size(1024, 660);
             StartPosition = FormStartPosition.CenterScreen;
+            AutoScaleMode = AutoScaleMode.Dpi;
             BackColor = Theme.BgDark;
             ForeColor = Theme.TextPrimary;
             Font = new Font("Segoe UI", 9.5f);
             DoubleBuffered = true;
 
-            try
-            {
-                Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            }
-            catch { }
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
             AutoEnsureAwePrivilege();
             BuildLayout();
@@ -122,13 +116,49 @@ namespace RamTestPro
             else action();
         }
 
+        private void StyleDarkGrid(DataGridView g)
+        {
+            g.Dock = DockStyle.Fill;
+            g.BackgroundColor = Theme.SidebarBg;
+            g.BorderStyle = BorderStyle.None;
+            g.GridColor = Theme.CardBorder;
+            g.EnableHeadersVisualStyles = false;
+            g.ReadOnly = true;
+            g.AllowUserToAddRows = false;
+            g.AllowUserToDeleteRows = false;
+            g.AllowUserToResizeRows = false;
+            g.RowHeadersVisible = false;
+            g.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+            g.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+            g.ColumnHeadersHeight = 32;
+            g.RowTemplate.Height = 28;
+
+            g.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(15, 23, 42);
+            g.ColumnHeadersDefaultCellStyle.ForeColor = Theme.AccentCyan;
+            g.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            g.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
+            g.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
+
+            g.DefaultCellStyle.BackColor = Color.FromArgb(20, 30, 50);
+            g.DefaultCellStyle.ForeColor = Theme.TextPrimary;
+            g.DefaultCellStyle.SelectionBackColor = Color.FromArgb(30, 58, 138);
+            g.DefaultCellStyle.SelectionForeColor = Color.White;
+            g.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(26, 38, 62);
+        }
+
         private void BuildLayout()
         {
-            var sidebar = new Panel { Dock = DockStyle.Left, Width = 216, BackColor = Theme.SidebarBg, Padding = new Padding(10, 16, 10, 16) };
-            var lblBrand = new Label { Text = "RAMTEST PRO", Font = new Font("Segoe UI", 14f, FontStyle.Bold), ForeColor = Theme.AccentCyan, Location = new Point(14, 14), AutoSize = true };
-            var lblVer = new Label { Text = "v" + Updater.CurrentVersion + " • TRUONGPHAT", Font = new Font("Segoe UI", 8.5f), ForeColor = Theme.TextMuted, Location = new Point(16, 40), AutoSize = true };
-            sidebar.Controls.Add(lblBrand);
-            sidebar.Controls.Add(lblVer);
+            // Left Sidebar
+            var sidebar = new Panel { Dock = DockStyle.Left, Width = 216, BackColor = Theme.SidebarBg, Padding = new Padding(12, 16, 12, 14) };
+
+            var brandPanel = new Panel { Dock = DockStyle.Top, Height = 58 };
+            var lblBrand = new Label { Text = "RAMTEST PRO", Font = new Font("Segoe UI", 14f, FontStyle.Bold), ForeColor = Theme.AccentCyan, Dock = DockStyle.Top, Height = 28 };
+            var lblVer = new Label { Text = "v" + Updater.CurrentVersion + " • TRUONGPHAT", Font = new Font("Segoe UI", 8.5f), ForeColor = Theme.TextMuted, Dock = DockStyle.Top, Height = 20 };
+            brandPanel.Controls.Add(lblVer);
+            brandPanel.Controls.Add(lblBrand);
+
+            var navFlow = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, RowCount = 7, AutoSize = true, Padding = new Padding(0, 8, 0, 0) };
+            navFlow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
 
             string[] navNames = {
                 "  ⚡  Tổng quan",
@@ -143,11 +173,12 @@ namespace RamTestPro
             for (int i = 0; i < navNames.Length; i++)
             {
                 int idx = i;
+                navFlow.RowStyles.Add(new RowStyle(SizeType.Absolute, 44f));
                 var btn = new Button
                 {
                     Text = navNames[i],
-                    Location = new Point(10, 78 + i * 44),
-                    Size = new Size(196, 38),
+                    Dock = DockStyle.Fill,
+                    Margin = new Padding(0, 3, 0, 3),
                     FlatStyle = FlatStyle.Flat,
                     TextAlign = ContentAlignment.MiddleLeft,
                     Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
@@ -157,7 +188,7 @@ namespace RamTestPro
                 };
                 btn.FlatAppearance.BorderSize = 0;
                 btn.Click += (s, e) => ShowPage(idx);
-                sidebar.Controls.Add(btn);
+                navFlow.Controls.Add(btn, 0, i);
                 _navButtons.Add(btn);
             }
 
@@ -165,7 +196,7 @@ namespace RamTestPro
             {
                 Text = "↻ Kiểm tra cập nhật",
                 Dock = DockStyle.Bottom,
-                Height = 34,
+                Height = 36,
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.8f, FontStyle.Bold),
                 ForeColor = Theme.TextMuted,
@@ -174,12 +205,19 @@ namespace RamTestPro
             };
             btnUpdate.FlatAppearance.BorderColor = Theme.CardBorder;
             btnUpdate.Click += (s, e) => CheckUpdatesInBackground(true);
+
+            sidebar.Controls.Add(navFlow);
+            sidebar.Controls.Add(brandPanel);
             sidebar.Controls.Add(btnUpdate);
 
-            var header = new Panel { Dock = DockStyle.Top, Height = 50, BackColor = Theme.SidebarBg, Padding = new Padding(16, 10, 16, 10) };
-            _lblMemSummary = new Label { Text = "", ForeColor = Theme.TextPrimary, Font = new Font("Segoe UI", 9.8f, FontStyle.Bold), AutoSize = true, Location = new Point(16, 15) };
-            _lblStatusBadges = new Label { AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right, Location = new Point(560, 15), Font = new Font("Segoe UI", 8.8f, FontStyle.Bold), ForeColor = Theme.AccentCyan };
-            header.Controls.AddRange(new Control[] { _lblMemSummary, _lblStatusBadges });
+            // Top Header (2-column responsive TableLayoutPanel — zero overlap!)
+            var header = new TableLayoutPanel { Dock = DockStyle.Top, Height = 52, BackColor = Theme.SidebarBg, ColumnCount = 2, RowCount = 1, Padding = new Padding(16, 0, 16, 0) };
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52f));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48f));
+            _lblMemSummary = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Theme.TextPrimary, Font = new Font("Segoe UI", 9.8f, FontStyle.Bold), AutoEllipsis = true };
+            _lblStatusBadges = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleRight, ForeColor = Theme.AccentCyan, Font = new Font("Segoe UI", 8.8f, FontStyle.Bold), AutoEllipsis = true };
+            header.Controls.Add(_lblMemSummary, 0, 0);
+            header.Controls.Add(_lblStatusBadges, 1, 0);
 
             _contentHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.BgDark, Padding = new Padding(14) };
 
@@ -216,86 +254,123 @@ namespace RamTestPro
 
         private Panel BuildDashboardPage()
         {
-            var page = new Panel { BackColor = Theme.BgDark };
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.BgDark, ColumnCount = 1, RowCount = 3 };
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 100f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 252f));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
-            var statRow = new TableLayoutPanel { Dock = DockStyle.Top, Height = 84, ColumnCount = 4, RowCount = 1 };
+            // Row 0: 4 KPI Stat Cards
+            var statRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, Margin = new Padding(0, 0, 0, 10), Padding = new Padding(0, 0, 0, 2) };
             for (int i = 0; i < 4; i++) statRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
-
             statRow.Controls.Add(CreateStatCard("TỐC ĐỘ", "0 MB/s", Theme.AccentCyan, out _lblStatSpeed), 0, 0);
             statRow.Controls.Add(CreateStatCard("THỜI GIAN", "00:00:00", Theme.AccentBlue, out _lblStatTime), 1, 0);
             statRow.Controls.Add(CreateStatCard("SỐ LỖI", "0", Theme.AccentGreen, out _lblStatErrors), 2, 0);
             statRow.Controls.Add(CreateStatCard("SỨC KHỎE", "100 / 100", Theme.AccentGreen, out _lblStatHealth), 3, 0);
+            root.Controls.Add(statRow, 0, 0);
 
-            var midPanel = new Panel { Dock = DockStyle.Top, Height = 240, Padding = new Padding(0, 10, 0, 10) };
+            // Row 1: Gauge + Full-Power Control Card
+            var midRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 0, 0, 10) };
+            midRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 250f));
+            midRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
 
-            var gaugeCard = new RoundedCard { Location = new Point(4, 10), Size = new Size(240, 220) };
-            _gauge = new RadialGauge { Location = new Point(25, 8), Size = new Size(190, 175) };
-            _lblPhase = new Label { Text = "Sẵn sàng", ForeColor = Theme.TextMuted, Location = new Point(8, 184), Size = new Size(224, 26), TextAlign = ContentAlignment.MiddleCenter };
-            gaugeCard.Controls.Add(_gauge);
-            gaugeCard.Controls.Add(_lblPhase);
+            var gaugeCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(4, 0, 8, 0), Padding = new Padding(10) };
+            var gaugeLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+            gaugeLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            gaugeLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            gaugeLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28f));
+            _gauge = new RadialGauge { Dock = DockStyle.Fill };
+            _lblPhase = new Label { Text = "Sẵn sàng (MAX 100%)", Dock = DockStyle.Fill, ForeColor = Theme.TextMuted, TextAlign = ContentAlignment.MiddleCenter, AutoEllipsis = true };
+            gaugeLayout.Controls.Add(_gauge, 0, 0);
+            gaugeLayout.Controls.Add(_lblPhase, 0, 1);
+            gaugeCard.Controls.Add(gaugeLayout);
+            midRow.Controls.Add(gaugeCard, 0, 0);
 
-            var cfgCard = new RoundedCard { Location = new Point(258, 10), Size = new Size(660, 220), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            // Control Card (100% responsive grid — always MAX 100% RAM + Unlimited option!)
+            var cfgCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(4, 0, 4, 0), Padding = new Padding(16, 12, 16, 12) };
+            var cfgGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
+            cfgGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            cfgGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 36f));
+            cfgGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 48f));
+            cfgGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 38f));
+            cfgGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
-            var lblMB = new Label { Text = "Dung lượng (MB):", Location = new Point(16, 22), AutoSize = true, ForeColor = Theme.TextMuted };
-            _numMB = new NumericUpDown { Location = new Point(135, 19), Width = 96, Minimum = 64, Maximum = 524288, Value = 1024, Increment = 256, BackColor = Theme.SidebarBg, ForeColor = Color.White };
-
-            int[] pcts = { 50, 75, 85, 95 };
-            for (int i = 0; i < pcts.Length; i++)
+            _lblMaxRamInfo = new Label
             {
-                int pct = pcts[i];
-                var b = new Button { Text = pct + "%", Location = new Point(242 + i * 50, 18), Size = new Size(44, 26), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(30, 41, 59), ForeColor = Theme.AccentCyan, Font = new Font("Segoe UI", 8f, FontStyle.Bold) };
-                b.FlatAppearance.BorderColor = Theme.CardBorder;
-                b.Click += (s, e) => SetRamPercent(pct);
-                cfgCard.Controls.Add(b);
-            }
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleLeft,
+                AutoEllipsis = true,
+                Font = new Font("Segoe UI", 10.2f, FontStyle.Bold),
+                ForeColor = Theme.AccentGreen,
+                Text = "⚡ MAX 100% RAM trống • 100% CPU • Đủ 12 thuật toán"
+            };
+            cfgGrid.Controls.Add(_lblMaxRamInfo, 0, 0);
 
-            var lblThreads = new Label { Text = "Luồng CPU:", Location = new Point(16, 62), AutoSize = true, ForeColor = Theme.TextMuted };
-            _numThreads = new NumericUpDown { Location = new Point(135, 59), Width = 72, Minimum = 1, Maximum = 128, Value = Math.Max(1, Environment.ProcessorCount), BackColor = Theme.SidebarBg, ForeColor = Color.White };
-
-            var lblPasses = new Label { Text = "Số vòng:", Location = new Point(242, 62), AutoSize = true, ForeColor = Theme.TextMuted };
-            _numPasses = new NumericUpDown { Location = new Point(312, 59), Width = 68, Minimum = 1, Maximum = 100, Value = 1, BackColor = Theme.SidebarBg, ForeColor = Color.White };
-
-            var lblMode = new Label { Text = "Chế độ:", Location = new Point(16, 102), AutoSize = true, ForeColor = Theme.TextMuted };
-            _cmbMode = new ComboBox { Location = new Point(135, 99), Width = 335, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Theme.SidebarBg, ForeColor = Color.White };
-            _cmbMode.Items.AddRange(new object[] {
-                "Nhanh (4 bài)",
-                "Chuẩn (7 bài)",
-                "Toàn diện — Đủ 12 bài + Bench + Độ trễ",
-                "Cực hạn — Liên tục ∞"
+            var loopRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(0, 6, 0, 6) };
+            loopRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 118f));
+            loopRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            var lblLoop = new Label { Text = "Chế độ chạy:", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
+            _cmbLoopMode = new DarkComboBox { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 9.5f) };
+            _cmbLoopMode.Items.AddRange(new object[] {
+                "∞  Không giới hạn — Burn-in liên tục tới khi bấm Dừng (12 bài)",
+                "1  vòng toàn diện — 12 bài + Bench GB/s + Độ trễ L1→DRAM",
+                "4  vòng tiêu chuẩn — Kiểm tra kỹ sau khi thay chip RAM",
+                "8  vòng ép sâu — Bắt lỗi chập chờn theo nhiệt",
+                "16 vòng Burn-in dài — Kiểm định ổn định tuyệt đối"
             });
-            _cmbMode.SelectedIndex = 2; // Default highest comprehensive mode!
+            _cmbLoopMode.SelectedIndex = 0; // Default: Unlimited MAX 100%!
+            loopRow.Controls.Add(lblLoop, 0, 0);
+            loopRow.Controls.Add(_cmbLoopMode, 1, 0);
+            cfgGrid.Controls.Add(loopRow, 0, 1);
 
-            _btnStart = CreateActionButton("▶ Bắt đầu", new Point(16, 152), new Size(155, 42), Theme.AccentBlue);
+            var lblBadges = new Label
+            {
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleLeft,
+                AutoEllipsis = true,
+                ForeColor = Theme.TextMuted,
+                Font = new Font("Segoe UI", 8.6f),
+                Text = "12 bài: OwnAddr • March C- • MOVNTI/CLFLUSH • Walking • MovingInv • Random • Mod-20 • Rowhammer • IMC • Bit Fade"
+            };
+            cfgGrid.Controls.Add(lblBadges, 0, 2);
+
+            var btnBar = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Padding = new Padding(0, 12, 0, 0) };
+            _btnStart = CreateActionButton("▶  Bắt đầu MAX 100%", new Size(182, 40), Theme.AccentBlue);
             _btnStart.Click += OnStartClick;
-
-            _btnStop = CreateActionButton("■ Dừng", new Point(182, 152), new Size(98, 42), Theme.AccentRed);
+            _btnStop = CreateActionButton("■  Dừng", new Size(96, 40), Theme.AccentRed);
             _btnStop.Enabled = false;
             _btnStop.Click += (s, e) => { if (_cts != null) _cts.Cancel(); };
-
-            _btnExport = CreateActionButton("📄 Xuất HTML / PDF", new Point(292, 152), new Size(178, 42), Color.FromArgb(51, 65, 85));
+            _btnExport = CreateActionButton("📄  Xuất HTML / PDF", new Size(156, 40), Color.FromArgb(51, 65, 85));
             _btnExport.Click += OnExportClick;
+            btnBar.Controls.AddRange(new Control[] { _btnStart, _btnStop, _btnExport });
+            cfgGrid.Controls.Add(btnBar, 0, 3);
 
-            cfgCard.Controls.AddRange(new Control[] { lblMB, _numMB, lblThreads, _numThreads, lblPasses, _numPasses, lblMode, _cmbMode, _btnStart, _btnStop, _btnExport });
-            midPanel.Controls.Add(gaugeCard);
-            midPanel.Controls.Add(cfgCard);
+            cfgCard.Controls.Add(cfgGrid);
+            midRow.Controls.Add(cfgCard, 1, 0);
+            root.Controls.Add(midRow, 0, 1);
 
-            var chartCard = new RoundedCard { Dock = DockStyle.Fill };
-            _miniChart = new LiveBandwidthChart { Dock = DockStyle.Fill, Title = "Tốc độ kiểm tra (MB/s)", EmptyText = "Bấm Bắt đầu để chạy..." };
+            // Row 2: Live Speed Chart
+            var chartCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(4, 0, 4, 0) };
+            _miniChart = new LiveBandwidthChart { Dock = DockStyle.Fill, Title = "Tốc độ kiểm tra RAM thời gian thực (MB/s)", EmptyText = "Bấm Bắt đầu MAX 100% để chạy..." };
             chartCard.Controls.Add(_miniChart);
+            root.Controls.Add(chartCard, 0, 2);
 
-            page.Controls.Add(chartCard);
-            page.Controls.Add(midPanel);
-            page.Controls.Add(statRow);
-            return page;
+            return root;
         }
 
         private Panel BuildPcbPage()
         {
-            var page = new Panel { BackColor = Theme.BgDark };
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.BgDark, ColumnCount = 1, RowCount = 4 };
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 58f));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 46f));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 30f));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 24f));
 
-            var bar = new RoundedCard { Dock = DockStyle.Top, Height = 54 };
-            var lblLayout = new Label { Text = "Kiến trúc:", Location = new Point(14, 17), AutoSize = true, ForeColor = Theme.TextMuted };
-            _cmbLayout = new ComboBox { Location = new Point(90, 13), Width = 225, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Theme.SidebarBg, ForeColor = Color.White };
+            var barCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 8), Padding = new Padding(12, 8, 12, 8) };
+            var barFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
+            var lblLayout = new Label { Text = "Kiến trúc:", AutoSize = true, Margin = new Padding(0, 7, 8, 0), ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
+            _cmbLayout = new DarkComboBox { Width = 225, Margin = new Padding(0, 3, 14, 0) };
             _cmbLayout.Items.AddRange(new object[] { "x8 — 2 mặt (Rank 0 + 1)", "x8 — 1 mặt (C1–C8)", "x16 / LPDDR (C1–C4)", "DDR5 (Kênh A | B)" });
             _cmbLayout.SelectedIndex = 0;
             _cmbLayout.SelectedIndexChanged += (s, e) =>
@@ -306,214 +381,205 @@ namespace RamTestPro
                 _pcbPanel.Invalidate();
             };
 
-            var bDemo1 = CreateActionButton("Demo C1", new Point(335, 11), new Size(95, 30), Color.FromArgb(124, 45, 18));
-            bDemo1.Click += (s, e) => { _engine.InjectDemoScenario(0); UpdateVisualDiagnostics(false); };
-            var bDemo2 = CreateActionButton("Demo Bit", new Point(438, 11), new Size(95, 30), Color.FromArgb(124, 45, 18));
-            bDemo2.Click += (s, e) => { _engine.InjectDemoScenario(1); UpdateVisualDiagnostics(false); };
-            var bDemo3 = CreateActionButton("Demo XMP", new Point(541, 11), new Size(95, 30), Color.FromArgb(124, 45, 18));
-            bDemo3.Click += (s, e) => { _engine.InjectDemoScenario(2); UpdateVisualDiagnostics(false); };
-            bar.Controls.AddRange(new Control[] { lblLayout, _cmbLayout, bDemo1, bDemo2, bDemo3 });
+            var b1 = CreateActionButton("Demo C1", new Size(92, 30), Color.FromArgb(124, 45, 18));
+            b1.Click += (s, e) => { _engine.InjectDemoScenario(0); UpdateVisualDiagnostics(false); };
+            var b2 = CreateActionButton("Demo Bit", new Size(92, 30), Color.FromArgb(124, 45, 18));
+            b2.Click += (s, e) => { _engine.InjectDemoScenario(1); UpdateVisualDiagnostics(false); };
+            var b3 = CreateActionButton("Demo XMP", new Size(96, 30), Color.FromArgb(124, 45, 18));
+            b3.Click += (s, e) => { _engine.InjectDemoScenario(2); UpdateVisualDiagnostics(false); };
+            barFlow.Controls.AddRange(new Control[] { lblLayout, _cmbLayout, b1, b2, b3 });
+            barCard.Controls.Add(barFlow);
+            root.Controls.Add(barCard, 0, 0);
 
-            var sp1 = new Panel { Dock = DockStyle.Top, Height = 10 };
-            var pcbCard = new RoundedCard { Dock = DockStyle.Top, Height = 260 };
+            var pcbCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 8) };
             _pcbPanel = new RamStickPcbPanel { Dock = DockStyle.Fill };
             pcbCard.Controls.Add(_pcbPanel);
+            root.Controls.Add(pcbCard, 0, 1);
 
-            var sp2 = new Panel { Dock = DockStyle.Top, Height = 10 };
-            var bitCard = new RoundedCard { Dock = DockStyle.Top, Height = 155 };
+            var bitCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 8) };
             _bitMatrix = new BitMatrixPanel { Dock = DockStyle.Fill };
             bitCard.Controls.Add(_bitMatrix);
+            root.Controls.Add(bitCard, 0, 2);
 
-            var sp3 = new Panel { Dock = DockStyle.Top, Height = 10 };
             var diagCard = new RoundedCard { Dock = DockStyle.Fill };
-            _txtDiagSummary = new TextBox
-            {
-                Dock = DockStyle.Fill,
-                Multiline = true,
-                ReadOnly = true,
-                ScrollBars = ScrollBars.Vertical,
-                BackColor = Theme.CardBg,
-                ForeColor = Theme.TextPrimary,
-                Font = new Font("Segoe UI", 9.5f),
-                BorderStyle = BorderStyle.None,
-                Text = "Chưa có dữ liệu chẩn đoán."
-            };
+            _txtDiagSummary = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Theme.CardBg, ForeColor = Theme.TextPrimary, Font = new Font("Segoe UI", 9.5f), BorderStyle = BorderStyle.None, Text = "Chưa có dữ liệu chẩn đoán." };
             diagCard.Controls.Add(_txtDiagSummary);
+            root.Controls.Add(diagCard, 0, 3);
 
-            page.Controls.Add(diagCard);
-            page.Controls.Add(sp3);
-            page.Controls.Add(bitCard);
-            page.Controls.Add(sp2);
-            page.Controls.Add(pcbCard);
-            page.Controls.Add(sp1);
-            page.Controls.Add(bar);
-            return page;
+            return root;
         }
 
         private Panel BuildThermalProbePage()
         {
-            var page = new Panel { BackColor = Theme.BgDark };
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.BgDark, ColumnCount = 1, RowCount = 2 };
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 120f));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
-            var topCard = new RoundedCard { Dock = DockStyle.Top, Height = 128 };
-            _btnProbeStart = CreateActionButton("🔥 Bắt đầu dò", new Point(16, 18), new Size(155, 38), Color.FromArgb(217, 119, 6));
+            var topCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10), Padding = new Padding(16, 12, 16, 12) };
+            var topGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+            topGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            topGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 48f));
+            topGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+
+            var f1 = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight };
+            _btnProbeStart = CreateActionButton("🔥  Bắt đầu dò", new Size(155, 38), Color.FromArgb(217, 119, 6));
             _btnProbeStart.Click += OnProbeStartClick;
-
-            _btnProbeStop = CreateActionButton("■ Dừng", new Point(182, 18), new Size(92, 38), Theme.AccentRed);
+            _btnProbeStop = CreateActionButton("■  Dừng", new Size(96, 38), Theme.AccentRed);
             _btnProbeStop.Enabled = false;
             _btnProbeStop.Click += (s, e) => { if (_probeCts != null) _probeCts.Cancel(); };
+            _chkGeiger = new CheckBox { Text = "Âm thanh Geiger", AutoSize = true, ForeColor = Theme.TextPrimary, Checked = true, Margin = new Padding(14, 10, 0, 0) };
+            f1.Controls.AddRange(new Control[] { _btnProbeStart, _btnProbeStop, _chkGeiger });
 
-            _chkGeiger = new CheckBox { Text = "Âm thanh Geiger", Location = new Point(292, 27), AutoSize = true, ForeColor = Theme.TextPrimary, Checked = true };
+            var f2 = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight };
+            _lblProbeRate = new Label { Text = "0.0 lỗi/giây", Font = new Font("Segoe UI", 14f, FontStyle.Bold), ForeColor = Theme.AccentGreen, AutoSize = true, Margin = new Padding(0, 6, 28, 0) };
+            _lblProbeTotal = new Label { Text = "Tổng: 0", Font = new Font("Segoe UI", 11f, FontStyle.Bold), ForeColor = Theme.TextMuted, AutoSize = true, Margin = new Padding(0, 10, 0, 0) };
+            f2.Controls.AddRange(new Control[] { _lblProbeRate, _lblProbeTotal });
 
-            _lblProbeRate = new Label { Text = "0.0 lỗi/giây", Font = new Font("Segoe UI", 14f, FontStyle.Bold), ForeColor = Theme.AccentGreen, Location = new Point(16, 74), AutoSize = true };
-            _lblProbeTotal = new Label { Text = "Tổng: 0", Font = new Font("Segoe UI", 11f, FontStyle.Bold), ForeColor = Theme.TextMuted, Location = new Point(292, 78), AutoSize = true };
+            topGrid.Controls.Add(f1, 0, 0);
+            topGrid.Controls.Add(f2, 0, 1);
+            topCard.Controls.Add(topGrid);
+            root.Controls.Add(topCard, 0, 0);
 
-            topCard.Controls.AddRange(new Control[] { _btnProbeStart, _btnProbeStop, _chkGeiger, _lblProbeRate, _lblProbeTotal });
-
-            var sp = new Panel { Dock = DockStyle.Top, Height = 12 };
             var chartCard = new RoundedCard { Dock = DockStyle.Fill };
             _probeChart = new LiveBandwidthChart { Dock = DockStyle.Fill, Title = "Lỗi / giây (CLFLUSH Thermal Probe)", Unit = "lỗi/s", LineColor = Theme.AccentRed, EmptyText = "Bấm Bắt đầu dò..." };
             chartCard.Controls.Add(_probeChart);
+            root.Controls.Add(chartCard, 0, 1);
 
-            page.Controls.Add(chartCard);
-            page.Controls.Add(sp);
-            page.Controls.Add(topCard);
-            return page;
+            return root;
         }
 
         private Panel BuildLatencyBenchmarkPage()
         {
-            var page = new Panel { BackColor = Theme.BgDark };
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.BgDark, ColumnCount = 1, RowCount = 2 };
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 128f));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
-            var benchCard = new RoundedCard { Dock = DockStyle.Top, Height = 132 };
-            _btnRunLatency = CreateActionButton("⚡ Đo độ trễ (ns)", new Point(16, 18), new Size(165, 38), Theme.AccentBlue);
+            var benchCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10), Padding = new Padding(16, 12, 16, 12) };
+            var g = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+            g.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            g.RowStyles.Add(new RowStyle(SizeType.Absolute, 50f));
+            g.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+
+            var f1 = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight };
+            _btnRunLatency = CreateActionButton("⚡  Đo độ trễ (ns)", new Size(165, 38), Theme.AccentBlue);
             _btnRunLatency.Click += OnLatencyClick;
-
-            _btnRunBench = CreateActionButton("🚀 Đo băng thông", new Point(192, 18), new Size(165, 38), Theme.AccentCyan);
+            _btnRunBench = CreateActionButton("🚀  Đo băng thông", new Size(165, 38), Theme.AccentCyan);
             _btnRunBench.ForeColor = Color.FromArgb(15, 23, 42);
             _btnRunBench.Click += OnBenchmarkClick;
+            _lblBenchWrite = new Label { Text = "Write: --", Font = new Font("Segoe UI", 11f, FontStyle.Bold), ForeColor = Theme.AccentCyan, AutoSize = true, Margin = new Padding(16, 9, 16, 0) };
+            _lblBenchRead = new Label { Text = "Read: --", Font = new Font("Segoe UI", 11f, FontStyle.Bold), ForeColor = Theme.AccentGreen, AutoSize = true, Margin = new Padding(0, 9, 16, 0) };
+            _lblBenchCopy = new Label { Text = "Copy: --", Font = new Font("Segoe UI", 11f, FontStyle.Bold), ForeColor = Theme.AccentAmber, AutoSize = true, Margin = new Padding(0, 9, 0, 0) };
+            f1.Controls.AddRange(new Control[] { _btnRunLatency, _btnRunBench, _lblBenchWrite, _lblBenchRead, _lblBenchCopy });
 
-            _lblBenchWrite = new Label { Text = "Write: --", Font = new Font("Segoe UI", 11.5f, FontStyle.Bold), ForeColor = Theme.AccentCyan, Location = new Point(380, 23), AutoSize = true };
-            _lblBenchRead = new Label { Text = "Read: --", Font = new Font("Segoe UI", 11.5f, FontStyle.Bold), ForeColor = Theme.AccentGreen, Location = new Point(540, 23), AutoSize = true };
-            _lblBenchCopy = new Label { Text = "Copy: --", Font = new Font("Segoe UI", 11.5f, FontStyle.Bold), ForeColor = Theme.AccentAmber, Location = new Point(695, 23), AutoSize = true };
-            _lblBenchTheory = new Label { Text = "Lý thuyết SMBIOS: --", Font = new Font("Segoe UI", 9.5f), ForeColor = Theme.TextMuted, Location = new Point(16, 76), AutoSize = true };
+            _lblBenchTheory = new Label { Text = "Lý thuyết SMBIOS: --", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Font = new Font("Segoe UI", 9.5f), ForeColor = Theme.TextMuted };
+            g.Controls.Add(f1, 0, 0);
+            g.Controls.Add(_lblBenchTheory, 0, 1);
+            benchCard.Controls.Add(g);
+            root.Controls.Add(benchCard, 0, 0);
 
-            benchCard.Controls.AddRange(new Control[] { _btnRunLatency, _btnRunBench, _lblBenchWrite, _lblBenchRead, _lblBenchCopy, _lblBenchTheory });
-
-            var spacer = new Panel { Dock = DockStyle.Top, Height = 12 };
             var latCard = new RoundedCard { Dock = DockStyle.Fill };
             _latencyChart = new LatencyLadderChart { Dock = DockStyle.Fill };
             latCard.Controls.Add(_latencyChart);
+            root.Controls.Add(latCard, 0, 1);
 
-            page.Controls.Add(latCard);
-            page.Controls.Add(spacer);
-            page.Controls.Add(benchCard);
-            return page;
+            return root;
         }
 
         private Panel BuildOnboardRescuePage()
         {
-            var page = new Panel { BackColor = Theme.BgDark };
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.BgDark, ColumnCount = 1, RowCount = 3 };
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 66f));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 50f));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 50f));
 
-            var topCard = new RoundedCard { Dock = DockStyle.Top, Height = 92 };
-            _lblBadMemCount = new Label { Text = "Trang PFN lỗi: 0", Font = new Font("Segoe UI", 11f, FontStyle.Bold), ForeColor = Theme.AccentAmber, Location = new Point(16, 14), AutoSize = true };
-
-            var btnSaveBat = CreateActionButton("💾 Xuất CachLy_RAM_Hong.bat", new Point(16, 46), new Size(225, 34), Theme.AccentBlue);
+            var topCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10), Padding = new Padding(14, 10, 14, 10) };
+            var f = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight };
+            _lblBadMemCount = new Label { Text = "Trang PFN lỗi: 0", Font = new Font("Segoe UI", 10.5f, FontStyle.Bold), ForeColor = Theme.AccentAmber, AutoSize = true, Margin = new Padding(0, 9, 18, 0) };
+            var btnSaveBat = CreateActionButton("💾  Xuất CachLy_RAM_Hong.bat", new Size(230, 34), Theme.AccentBlue);
             btnSaveBat.Click += OnSaveBadMemBat;
-
-            var btnRefreshCur = CreateActionButton("🔍 Quét {badmemory}", new Point(252, 46), new Size(175, 34), Color.FromArgb(51, 65, 85));
+            var btnRefreshCur = CreateActionButton("🔍  Quét {badmemory}", new Size(170, 34), Color.FromArgb(51, 65, 85));
             btnRefreshCur.Click += (s, e) => { _txtBadMemCurrent.Text = AweMemoryManager.QueryCurrentBadMemoryList(); };
+            f.Controls.AddRange(new Control[] { _lblBadMemCount, btnSaveBat, btnRefreshCur });
+            topCard.Controls.Add(f);
+            root.Controls.Add(topCard, 0, 0);
 
-            topCard.Controls.AddRange(new Control[] { _lblBadMemCount, btnSaveBat, btnRefreshCur });
-
-            var sp1 = new Panel { Dock = DockStyle.Top, Height = 12 };
-            var scriptCard = new RoundedCard { Dock = DockStyle.Top, Height = 240 };
+            var scriptCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10) };
             var lblS = new Label { Text = "Script bcdedit {badmemory}", Font = new Font("Segoe UI", 9.8f, FontStyle.Bold), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 26 };
             _txtBadMemScript = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Theme.SidebarBg, ForeColor = Theme.AccentGreen, Font = new Font("Consolas", 9.5f), BorderStyle = BorderStyle.None };
             scriptCard.Controls.Add(_txtBadMemScript);
             scriptCard.Controls.Add(lblS);
+            root.Controls.Add(scriptCard, 0, 1);
 
-            var sp2 = new Panel { Dock = DockStyle.Top, Height = 12 };
             var curCard = new RoundedCard { Dock = DockStyle.Fill };
             var lblC = new Label { Text = "Trạng thái {badmemory} hiện tại", Font = new Font("Segoe UI", 9.8f, FontStyle.Bold), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 26 };
             _txtBadMemCurrent = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Theme.SidebarBg, ForeColor = Theme.TextPrimary, Font = new Font("Consolas", 9.5f), BorderStyle = BorderStyle.None };
             curCard.Controls.Add(_txtBadMemCurrent);
             curCard.Controls.Add(lblC);
+            root.Controls.Add(curCard, 0, 2);
 
-            page.Controls.Add(curCard);
-            page.Controls.Add(sp2);
-            page.Controls.Add(scriptCard);
-            page.Controls.Add(sp1);
-            page.Controls.Add(topCard);
-            return page;
+            return root;
         }
 
         private Panel BuildHardwarePage()
         {
-            var page = new Panel { BackColor = Theme.BgDark };
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.BgDark, ColumnCount = 1, RowCount = 2 };
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 56f));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 44f));
 
-            var stickCard = new RoundedCard { Dock = DockStyle.Top, Height = 300 };
-            var lblSticks = new Label { Text = "SMBIOS Type 17", Font = new Font("Segoe UI", 10.5f, FontStyle.Bold), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 28 };
-            _gridSticks = new DataGridView
-            {
-                Dock = DockStyle.Fill,
-                BackgroundColor = Theme.SidebarBg,
-                ForeColor = Color.Black,
-                ReadOnly = true,
-                AllowUserToAddRows = false,
-                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
-                RowHeadersVisible = false
-            };
+            var stickCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10) };
+            var lblSticks = new Label { Text = "SMBIOS Type 17", Font = new Font("Segoe UI", 10.2f, FontStyle.Bold), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 28 };
+            _gridSticks = new DataGridView();
+            StyleDarkGrid(_gridSticks);
             _gridSticks.Columns.Add("Slot", "Khe");
             _gridSticks.Columns.Add("Cap", "Dung lượng");
             _gridSticks.Columns.Add("Type", "Loại");
             _gridSticks.Columns.Add("Speed", "Tốc độ");
             _gridSticks.Columns.Add("Mfg", "Hãng");
-            _gridSticks.Columns.Add("Part", "Mã");
+            _gridSticks.Columns.Add("Part", "Mã linh kiện");
             _gridSticks.Columns.Add("Ecc", "ECC");
             stickCard.Controls.Add(_gridSticks);
             stickCard.Controls.Add(lblSticks);
+            root.Controls.Add(stickCard, 0, 0);
 
-            var spacer = new Panel { Dock = DockStyle.Top, Height = 12 };
             var wheaCard = new RoundedCard { Dock = DockStyle.Fill };
-            var wheaHeader = new Panel { Dock = DockStyle.Top, Height = 38 };
-            var lblWhea = new Label { Text = "WHEA-Logger / ECC", Font = new Font("Segoe UI", 10.5f, FontStyle.Bold), ForeColor = Theme.TextPrimary, Location = new Point(0, 7), AutoSize = true };
-            _btnCheckWhea = CreateActionButton("Quét 24h", new Point(190, 2), new Size(105, 30), Color.FromArgb(51, 65, 85));
-            _btnCheckWhea.Click += (s, e) => RefreshWhea24h();
-            wheaHeader.Controls.AddRange(new Control[] { lblWhea, _btnCheckWhea });
+            var wheaHeader = new Panel { Dock = DockStyle.Top, Height = 36 };
+            var lblWhea = new Label { Text = "WHEA-Logger / ECC", Font = new Font("Segoe UI", 10.2f, FontStyle.Bold), ForeColor = Theme.TextPrimary, Dock = DockStyle.Left, Width = 200, TextAlign = ContentAlignment.MiddleLeft };
+            var btnCheckWhea = CreateActionButton("Quét 24h", new Size(105, 30), Color.FromArgb(51, 65, 85));
+            btnCheckWhea.Dock = DockStyle.Right;
+            btnCheckWhea.Click += (s, e) => RefreshWhea24h();
+            wheaHeader.Controls.Add(lblWhea);
+            wheaHeader.Controls.Add(btnCheckWhea);
 
             _txtWhea = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Theme.SidebarBg, ForeColor = Theme.TextPrimary, Font = new Font("Consolas", 9.5f), BorderStyle = BorderStyle.None };
             wheaCard.Controls.Add(_txtWhea);
             wheaCard.Controls.Add(wheaHeader);
+            root.Controls.Add(wheaCard, 0, 1);
 
-            page.Controls.Add(wheaCard);
-            page.Controls.Add(spacer);
-            page.Controls.Add(stickCard);
-            return page;
+            return root;
         }
 
         private Panel BuildLogsPage()
         {
-            var page = new Panel { BackColor = Theme.BgDark };
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.BgDark, ColumnCount = 1, RowCount = 2 };
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 45f));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 55f));
 
-            var logCard = new RoundedCard { Dock = DockStyle.Top, Height = 230 };
-            var lblLog = new Label { Text = "Nhật ký", Font = new Font("Segoe UI", 10.5f, FontStyle.Bold), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 26 };
+            var logCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10) };
+            var lblLog = new Label { Text = "Nhật ký", Font = new Font("Segoe UI", 10.2f, FontStyle.Bold), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 26 };
             _txtLog = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Theme.SidebarBg, ForeColor = Color.FromArgb(203, 213, 225), Font = new Font("Consolas", 9.5f), BorderStyle = BorderStyle.None };
             logCard.Controls.Add(_txtLog);
             logCard.Controls.Add(lblLog);
+            root.Controls.Add(logCard, 0, 0);
 
-            var spacer = new Panel { Dock = DockStyle.Top, Height = 12 };
             var errCard = new RoundedCard { Dock = DockStyle.Fill };
-            var lblErr = new Label { Text = "Danh sách lỗi", Font = new Font("Segoe UI", 10.5f, FontStyle.Bold), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 26 };
-            _gridErrors = new DataGridView
-            {
-                Dock = DockStyle.Fill,
-                BackgroundColor = Theme.SidebarBg,
-                ForeColor = Color.Black,
-                ReadOnly = true,
-                AllowUserToAddRows = false,
-                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
-                RowHeadersVisible = false
-            };
+            var lblErr = new Label { Text = "Danh sách lỗi", Font = new Font("Segoe UI", 10.2f, FontStyle.Bold), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 26 };
+            _gridErrors = new DataGridView();
+            StyleDarkGrid(_gridErrors);
             _gridErrors.Columns.Add("Time", "Giờ");
             _gridErrors.Columns.Add("Pattern", "Bài test");
             _gridErrors.Columns.Add("VAddr", "Địa chỉ ảo");
@@ -523,30 +589,36 @@ namespace RamTestPro
             _gridErrors.Columns.Add("Lane", "Chip");
             errCard.Controls.Add(_gridErrors);
             errCard.Controls.Add(lblErr);
+            root.Controls.Add(errCard, 0, 1);
 
-            page.Controls.Add(errCard);
-            page.Controls.Add(spacer);
-            page.Controls.Add(logCard);
-            return page;
+            return root;
         }
 
         private RoundedCard CreateStatCard(string title, string value, Color accent, out Label valueLabel)
         {
-            var card = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(4) };
-            var lblT = new Label { Text = title, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8f, FontStyle.Bold), Location = new Point(14, 10), AutoSize = true };
-            valueLabel = new Label { Text = value, ForeColor = accent, Font = new Font("Segoe UI", 15.5f, FontStyle.Bold), Location = new Point(12, 32), AutoSize = true };
-            card.Controls.Add(lblT);
-            card.Controls.Add(valueLabel);
+            var card = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(4, 2, 4, 6), Padding = new Padding(14, 8, 14, 8) };
+            var g = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+            g.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            g.RowStyles.Add(new RowStyle(SizeType.Absolute, 20f));
+            g.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            var lblT = new Label { Text = title, Dock = DockStyle.Fill, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8f, FontStyle.Bold), TextAlign = ContentAlignment.MiddleLeft };
+            valueLabel = new Label { Text = value, Dock = DockStyle.Fill, ForeColor = accent, Font = new Font("Segoe UI", 15.5f, FontStyle.Bold), TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
+            g.Controls.Add(lblT, 0, 0);
+            g.Controls.Add(valueLabel, 0, 1);
+            card.Controls.Add(g);
             return card;
         }
 
-        private Button CreateActionButton(string text, Point loc, Size size, Color bg)
+        private Button CreateActionButton(string text, Size size, Color bg)
         {
             var btn = new Button
             {
                 Text = text,
-                Location = loc,
-                Size = size,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                MinimumSize = size,
+                Padding = new Padding(14, 0, 14, 0),
+                Margin = new Padding(0, 0, 10, 0),
                 BackColor = bg,
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
@@ -557,27 +629,18 @@ namespace RamTestPro
             return btn;
         }
 
-        private void SetRamPercent(int pct)
-        {
-            var mem = HardwareInfo.GetMemoryStatus();
-            ulong mb = (ulong)(mem.AvailableMB * (pct / 100.0));
-            if (mb < 64) mb = 64;
-            if (mb > (ulong)_numMB.Maximum) mb = (ulong)_numMB.Maximum;
-            _numMB.Value = mb;
-        }
-
         private void LoadHardwareInfo()
         {
             _machine = HardwareInfo.GetMachineInfo();
             var mem = HardwareInfo.GetMemoryStatus();
             _lblMemSummary.Text = string.Format("RAM: {0:0.##} GB  •  Trống: {1:0.##} GB ({2}% dùng)", mem.TotalGB, mem.AvailableGB, mem.MemoryLoadPercent);
+            _lblMaxRamInfo.Text = string.Format("⚡ MAX 100% RAM trống (~{0} MB)  •  {1} luồng CPU  •  Đủ 12 thuật toán",
+                mem.AvailableMB > 384 ? mem.AvailableMB - 384 : mem.AvailableMB, _machine.LogicalProcessors);
 
             string nativeTag = NativeMemoryOps.IsNativeAvailable ? "⚡ MOVNTI+CLFLUSH" : "Managed";
-            string aweTag = AweMemoryManager.HasLockMemoryPrivilege ? "AWE ON" : "AWE (Cần Restart)";
+            string aweTag = AweMemoryManager.HasLockMemoryPrivilege ? "AWE ON" : "AWE (Restart 1x)";
             string admTag = _machine.IsAdmin ? "Admin" : "User";
             _lblStatusBadges.Text = string.Format("{0}  •  {1}  •  {2}", nativeTag, aweTag, admTag);
-
-            SetRamPercent(85); // Default high coverage (85% free RAM, Auto-Safe guarded)
 
             _sticks = HardwareInfo.GetSmbiosRamSticks();
             _gridSticks.Rows.Clear();
@@ -682,20 +745,21 @@ namespace RamTestPro
             _bitMatrix.SetMask(0);
 
             _testStartTime = DateTime.Now;
-            _lastTestedMB = (ulong)_numMB.Value;
-            int threads = (int)_numThreads.Value;
-            int passes = (int)_numPasses.Value;
-            TestMode mode = _cmbMode.SelectedIndex == 0 ? TestMode.Quick :
-                            (_cmbMode.SelectedIndex == 1 ? TestMode.Standard :
-                            (_cmbMode.SelectedIndex == 2 ? TestMode.Deep : TestMode.Extreme));
+            var memNow = HardwareInfo.GetMemoryStatus();
+            _lastTestedMB = memNow.AvailableMB > 384 ? memNow.AvailableMB - 384 : memNow.AvailableMB;
+            int threads = Math.Max(1, Environment.ProcessorCount);
+
+            int sel = _cmbLoopMode.SelectedIndex;
+            TestMode mode = sel == 0 ? TestMode.Extreme : TestMode.Deep;
+            int passes = sel == 0 ? 0 : (sel == 1 ? 1 : (sel == 2 ? 4 : (sel == 3 ? 8 : 16)));
 
             _cts = new CancellationTokenSource();
             try
             {
-                await _engine.RunTestAsync(_lastTestedMB, threads, passes, mode, true, _cts.Token);
+                // totalMB = 0 instructs engine to dynamically claim MAX 100% free physical RAM!
+                await _engine.RunTestAsync(0, threads, passes, mode, true, _cts.Token);
 
-                // In full mode, automatically run Bandwidth & Latency Ladder so all metrics & HTML report are 100% complete
-                if (!_cts.IsCancellationRequested && mode == TestMode.Deep)
+                if (!_cts.IsCancellationRequested)
                 {
                     _lblPhase.Text = "Đo băng thông (GB/s)...";
                     var bench = await _engine.RunBandwidthBenchmarkAsync(_sticks, _cts.Token);
@@ -711,7 +775,7 @@ namespace RamTestPro
                 }
 
                 _lastWhea = HardwareInfo.CheckWheaErrorsSince(_testStartTime);
-                _lblPhase.Text = "Hoàn tất";
+                _lblPhase.Text = _cts.IsCancellationRequested ? "Đã dừng" : "Hoàn tất";
                 UpdateVisualDiagnostics(false);
             }
             catch (Exception ex)
@@ -737,23 +801,19 @@ namespace RamTestPro
             }
 
             var ans = MessageBox.Show(
-                string.Format("Đã có phiên bản mới {0} (hiện tại v{1}).\nBạn có muốn tự động tải và cập nhật ngay không?", rel.TagName, Updater.CurrentVersion),
+                string.Format("Đã có phiên bản mới {0} (hiện tại v{1}).\nTự động tải và cập nhật ngay?", rel.TagName, Updater.CurrentVersion),
                 "Cập nhật RamTest Pro",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Information);
 
             if (ans == DialogResult.Yes)
             {
-                _lblPhase.Text = "Đang tải bản " + rel.TagName + "...";
+                _lblPhase.Text = "Đang tải " + rel.TagName + "...";
                 string err = await Updater.DownloadAndApplyUpdateAsync(rel);
                 if (err != null)
-                {
                     MessageBox.Show("Cập nhật thất bại: " + err, "RamTest Pro", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                }
                 else
-                {
                     Application.Exit();
-                }
             }
         }
 
@@ -793,7 +853,7 @@ namespace RamTestPro
             finally
             {
                 _btnRunLatency.Enabled = true;
-                _btnRunLatency.Text = "⚡ Đo độ trễ (ns)";
+                _btnRunLatency.Text = "⚡  Đo độ trễ (ns)";
             }
         }
 
@@ -812,7 +872,7 @@ namespace RamTestPro
             finally
             {
                 _btnRunBench.Enabled = true;
-                _btnRunBench.Text = "🚀 Đo băng thông";
+                _btnRunBench.Text = "🚀  Đo băng thông";
             }
         }
 

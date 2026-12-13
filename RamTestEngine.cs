@@ -220,16 +220,16 @@ namespace RamTestPro
             LastAverageSpeedMBps = 0;
 
             if (threadCount < 1) threadCount = 1;
-            if (totalPasses < 1) totalPasses = 1;
-            bool isExtreme = (mode == TestMode.Extreme);
+            bool isUnlimited = (mode == TestMode.Extreme || totalPasses <= 0);
 
-            // Auto-Safe Memory Guard: leave at least 1024 MB for Windows
+            // Smart 100% MAX RAM Allocator: when totalMB == 0 (MAX 100%) or exceeds free RAM,
+            // dynamically claim maximum free physical RAM while leaving a minimal 384 MB OS breathing floor.
             var memStatus = HardwareInfo.GetMemoryStatus();
-            ulong safeMaxMB = memStatus.AvailableMB > 1024 ? memStatus.AvailableMB - 1024 : 128;
-            if (totalMB > safeMaxMB && totalMB > 256)
+            ulong maxClaimableMB = memStatus.AvailableMB > 384 ? memStatus.AvailableMB - 384 : Math.Max(64UL, memStatus.AvailableMB / 2);
+            if (totalMB == 0 || totalMB >= maxClaimableMB)
             {
-                Log(string.Format("[Auto-Safe] Giới hạn xuống {0} MB để chừa 1 GB cho Windows tránh treo máy.", safeMaxMB));
-                totalMB = safeMaxMB;
+                totalMB = maxClaimableMB;
+                Log(string.Format("[MAX 100%] Tự động lấy tối đa RAM khả dụng: {0} MB (tổng trống {1} MB, chừa 384 MB cho Windows).", totalMB, memStatus.AvailableMB));
             }
 
             var patterns = GetPatternsForMode(mode);
@@ -246,9 +246,14 @@ namespace RamTestPro
                 for (int i = 0; i < threadCount; i++)
                 {
                     var blk = AweMemoryManager.AllocateBestAvailable(chunkBytes, preferAwe);
+                    if (blk == null && chunkBytes > 32UL * 1024UL * 1024UL)
+                    {
+                        // Progressive fallback: grab half-chunk if contiguous block didn't fit
+                        blk = AweMemoryManager.AllocateBestAvailable((chunkBytes / 2UL) & ~4095UL, preferAwe);
+                    }
                     if (blk == null)
                     {
-                        Log(string.Format("Cảnh báo: Không thể cấp phát thêm ở luồng #{0}. Chạy với {1} luồng.", i + 1, blocks.Count));
+                        Log(string.Format("Đã đạt trần RAM khả dụng ở luồng #{0}. Chạy tối đa với {1} luồng.", i + 1, blocks.Count));
                         break;
                     }
                     if (blk.IsAwePhysical) aweBlocks++;
@@ -257,24 +262,28 @@ namespace RamTestPro
 
                 if (blocks.Count == 0)
                 {
-                    Log("Lỗi: Không thể cấp phát bộ nhớ để test. Hãy giảm dung lượng MB.");
+                    Log("Lỗi: Không thể cấp phát bộ nhớ để test.");
                     return false;
                 }
 
                 LastRunUsedAwe = (aweBlocks > 0);
-                ulong actualMB = (chunkBytes * (ulong)blocks.Count) / (1024UL * 1024UL);
-                Log(string.Format("Đã cấp phát {0} MB ({1} luồng) • Chế độ nhớ: {2}.",
-                    actualMB, blocks.Count, LastRunUsedAwe ? "AWE Physical RAM (Có địa chỉ vật lý PFN thật)" : "VirtualAlloc tiêu chuẩn (Chưa có SeLockMemoryPrivilege)"));
+                ulong actualBytes = 0;
+                foreach (var b in blocks) actualBytes += b.ByteLength;
+                ulong actualMB = actualBytes / (1024UL * 1024UL);
+                Log(string.Format("Đã khóa tối đa {0} MB ({1} luồng) • {2} • Chế độ: {3}.",
+                    actualMB, blocks.Count,
+                    LastRunUsedAwe ? "AWE Physical RAM (PFN thật)" : "VirtualAlloc x64",
+                    isUnlimited ? "KHÔNG GIỚI HẠN (∞)" : (totalPasses + " vòng")));
 
                 Stopwatch sw = Stopwatch.StartNew();
                 int pass = 0;
-                int totalSteps = Math.Max(1, totalPasses * patterns.Count);
+                int totalSteps = isUnlimited ? patterns.Count : Math.Max(1, totalPasses * patterns.Count);
                 int completedSteps = 0;
 
-                while (!ct.IsCancellationRequested && (isExtreme || pass < totalPasses))
+                while (!ct.IsCancellationRequested && (isUnlimited || pass < totalPasses))
                 {
                     pass++;
-                    Log(string.Format("--- Vòng {0}{1} ---", pass, isExtreme ? " (Cực hạn - Liên tục)" : "/" + totalPasses));
+                    Log(string.Format("--- Vòng {0}{1} ---", pass, isUnlimited ? " (∞ Không giới hạn)" : "/" + totalPasses));
 
                     foreach (string pattern in patterns)
                     {
@@ -303,7 +312,9 @@ namespace RamTestPro
                             double secs = Math.Max(0.1, sw.Elapsed.TotalSeconds);
                             long bytesNow = Interlocked.Read(ref _bytesProcessed);
                             double speed = (bytesNow / (1024.0 * 1024.0)) / secs;
-                            double pct = isExtreme ? ((completedSteps % patterns.Count) * 100.0 / patterns.Count) : Math.Min(99.9, ((completedSteps + 0.5) / totalSteps) * 100.0);
+                            double pct = isUnlimited
+                                ? (((completedSteps % patterns.Count) + 0.5) * 100.0 / patterns.Count)
+                                : Math.Min(99.9, ((completedSteps + 0.5) / totalSteps) * 100.0);
 
                             var h = OnProgress;
                             if (h != null)
@@ -311,7 +322,7 @@ namespace RamTestPro
                                 h(new TestProgressSnapshot
                                 {
                                     CurrentPass = currentPass,
-                                    TotalPasses = isExtreme ? 0 : totalPasses,
+                                    TotalPasses = isUnlimited ? 0 : totalPasses,
                                     CurrentPattern = currentPattern,
                                     ProgressPercent = pct,
                                     SpeedMBps = speed,
@@ -350,10 +361,10 @@ namespace RamTestPro
                             hDone(new TestProgressSnapshot
                             {
                                 CurrentPass = currentPass,
-                                TotalPasses = isExtreme ? 0 : totalPasses,
+                                TotalPasses = isUnlimited ? 0 : totalPasses,
                                 CurrentPattern = currentPattern,
-                                ProgressPercent = isExtreme ? 100.0 : (completedSteps * 100.0) / totalSteps,
-                                SpeedMBps = (bytesDone / (1024.0 * 1024.0)) / secsDone,
+                                ProgressPercent = isUnlimited ? (((completedSteps % patterns.Count) == 0 ? patterns.Count : (completedSteps % patterns.Count)) * 100.0 / patterns.Count) : (completedSteps * 100.0) / totalSteps,
+                                SpeedMBps = LastAverageSpeedMBps,
                                 Elapsed = sw.Elapsed,
                                 TotalErrors = Interlocked.Read(ref _totalErrors),
                                 BytesProcessed = bytesDone,

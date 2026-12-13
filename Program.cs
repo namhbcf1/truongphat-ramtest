@@ -52,16 +52,18 @@ namespace RamTestPro
                 mem.AvailableMB, memAfter.AvailableMB, reclaimed, memAfter.TotalGB);
 
             var engine = new RamTestEngine();
+            // Run a real 16 MB pass across all 22 semiconductor/OC tests so the live demo report contains all 22 algorithms
+            engine.RunTestAsync(16, Math.Min(4, Environment.ProcessorCount), 1, TestMode.Deep, false, CancellationToken.None).GetAwaiter().GetResult();
             var lat = engine.RunLatencyLadderAsync(CancellationToken.None).GetAwaiter().GetResult();
-            var bench = new BenchmarkResult { WriteGBps = 34.0, ReadGBps = 18.0, CopyGBps = 20.5, TheoreticalGBps = 102.4 };
+            var bench = engine.RunBandwidthBenchmarkAsync(sticks, CancellationToken.None).GetAwaiter().GetResult();
 
             // 1) Upload a clean PASS full report
             var diagPass = engine.AnalyzeErrors(new WheaErrorSummary(), sticks.Count);
             var resPass = DiagnosticsReporter.UploadFullReportAsync(new FullReportContext
             {
-                CaseId = "TP-DEMO-PASS",
+                CaseId = "TP-DEMO-PASS-22",
                 RunStatus = "PASS",
-                ModeName = "1 vòng toàn diện (12 bài)",
+                ModeName = "MAX 100% · 22 bài nâng cao",
                 Machine = machine,
                 Memory = memAfter,
                 Sticks = sticks,
@@ -74,20 +76,20 @@ namespace RamTestPro
                 TestedMB = memAfter.AvailableMB,
                 CoveragePct = (memAfter.AvailableMB * 100.0) / totalMB,
                 ReclaimedMB = reclaimed,
-                AvgSpeedMBps = 15400.0,
+                AvgSpeedMBps = engine.LastAverageSpeedMBps > 0 ? engine.LastAverageSpeedMBps : 15400.0,
                 DurationSeconds = 18.5,
-                UsedAwe = false
+                UsedAwe = engine.LastRunUsedAwe
             }, false).GetAwaiter().GetResult();
             Console.WriteLine("Share PASS Report: {0} | Code={1} | Url={2}", resPass.Success ? "PASS" : "FAIL", resPass.Code, resPass.Url);
 
-            // 2) Upload a simulated FAIL report (Chip C1 fault with detailed error addresses + BadMemoryList)
+            // 2) Upload a simulated FAIL report (Chip C1 fault with detailed XOR error addresses + BadMemoryList)
             engine.InjectDemoScenario(0);
             var diagFail = engine.AnalyzeErrors(new WheaErrorSummary(), sticks.Count);
             var resFail = DiagnosticsReporter.UploadFullReportAsync(new FullReportContext
             {
                 CaseId = "TP-DEMO-FAIL-C1",
                 RunStatus = "FAIL",
-                ModeName = "∞ Không giới hạn (Demo C1)",
+                ModeName = "∞ Không giới hạn · 22 bài (Demo C1)",
                 Machine = machine,
                 Memory = memAfter,
                 Sticks = sticks,
@@ -100,7 +102,7 @@ namespace RamTestPro
                 TestedMB = memAfter.AvailableMB,
                 CoveragePct = (memAfter.AvailableMB * 100.0) / totalMB,
                 ReclaimedMB = reclaimed,
-                AvgSpeedMBps = 14800.0,
+                AvgSpeedMBps = engine.LastAverageSpeedMBps > 0 ? engine.LastAverageSpeedMBps : 14800.0,
                 DurationSeconds = 42.0,
                 UsedAwe = true
             }, false).GetAwaiter().GetResult();

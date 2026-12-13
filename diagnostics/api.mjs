@@ -103,10 +103,30 @@ function renderPublicReportPage(row, relatedRuns = []) {
   const errors = Array.isArray(p.errors) ? p.errors : [];
   const recs = Array.isArray(p.recommendations) ? p.recommendations : [];
   const details = Array.isArray(p.details) ? p.details : [];
+  const spdWarns = Array.isArray(p.spd_warnings) ? p.spd_warnings : [];
+  const wheaMsgs = Array.isArray(p.whea_messages) ? p.whea_messages : [];
   const bench = p.bench || {};
   const lat = Array.isArray(p.latency) ? p.latency : [];
   const statusTag = p.run_status || (row.total_errors > 0 ? 'FAIL' : (row.whea_errors > 0 ? 'WHEA' : 'PASS'));
   const scoreColor = row.health_score >= 90 ? '#34d399' : (row.health_score >= 60 ? '#fbbf24' : '#f87171');
+  const badChipNames = lanes.map((v, i) => v > 0 ? `C${i + 1} (bit ${i * 8}-${i * 8 + 7}: ${v} lỗi)` : '').filter(Boolean);
+  const isLpddr = sticks.some(s => String(s.type || '').toUpperCase().includes('LPDDR'));
+  let targetRamNote = '';
+  if (row.total_errors > 0 || row.whea_errors > 0) {
+    if (isLpddr) {
+      const s0 = sticks[0] || {};
+      targetRamNote = `🎯 RAM HÀN ONBOARD (${esc(s0.type || 'LPDDR')} ${esc(s0.speed || '')} MT/s · ${esc(s0.mfg || '')} <code>${esc(s0.part || '')}</code>): Lỗi trên byte lane <b>${esc(badChipNames.join(', ') || 'chưa rõ')}</b>.<br>🔧 <b>Hướng xử lý:</b> Nếu lỗi ít địa chỉ, dùng script <code>bcdedit {badmemory}</code> bên dưới để khóa trang vật lý hỏng; nếu lỗi nặng cả lane, cần khò nhấc/đóng lại chip nhớ tương ứng trên mainboard.`;
+    } else if (sticks.length === 1) {
+      const s = sticks[0];
+      targetRamNote = `🎯 CHỐT THANH LỖI DUY NHẤT: <b>${esc(s.slot)} — ${esc(s.mb)} MB ${esc(s.type)} ${esc(s.speed)} MT/s · ${esc(s.mfg)} (<code>${esc(s.part)}</code>)</b>` +
+        (badChipNames.length ? `<br>🔎 Vị trí chip lỗi: <b>${esc(badChipNames.join(' · '))}</b> (lưu ý nếu RAM 2 mặt Rank 0/1 cần khò nhiệt ~60°C hoặc test đối xứng để phân biệt mặt trước C vs mặt sau CB).` : '');
+    } else if (sticks.length > 1) {
+      const stickList = sticks.map(s => `${esc(s.slot)}: ${esc(s.mb)}MB ${esc(s.mfg)} ${esc(s.part)}`).join(' · ');
+      targetRamNote = `⚠ ĐANG CẮM ${sticks.length} THANH XEN KẼ KÊNH (${stickList}): Windows không phân biệt được thanh nào đang lỗi ở lane <b>${esc(badChipNames.join(', '))}</b>.<br>🔧 <b>Bắt buộc:</b> Tháo ra test <b>TỪNG THANH MỘT</b> để chốt chính xác thanh hỏng trước khi nhấc chip hoặc đổi bảo hành!`;
+    } else {
+      targetRamNote = `🔎 Phát hiện lỗi ở lane <b>${esc(badChipNames.join(', ') || 'chưa rõ')}</b> (SMBIOS không trả danh sách khe RAM — hãy kiểm tra trực tiếp thanh RAM đang gắn trên máy).`;
+    }
+  }
 
   // Dual-Rank PCB SVG
   let svgChips = '';
@@ -155,10 +175,23 @@ function renderPublicReportPage(row, relatedRuns = []) {
   }
 
   const sticksHtml = sticks.length
-    ? `<table><tr><th>Khe</th><th>Dung lượng</th><th>Loại</th><th>Tốc độ</th><th>Hãng</th><th>Mã linh kiện</th><th>ECC</th></tr>${sticks
-        .map(s => `<tr><td>${esc(s.slot)}</td><td>${esc(s.mb)} MB</td><td>${esc(s.type)}</td><td>${esc(s.speed)} MT/s</td><td>${esc(s.mfg)}</td><td>${esc(s.part)}</td><td>${s.ecc ? 'Có' : 'Không'}</td></tr>`)
+    ? `<table><tr><th>Khe</th><th>Bank</th><th>Dung lượng</th><th>Loại</th><th>Tốc độ</th><th>Hãng</th><th>Mã linh kiện (Part)</th><th>Width</th><th>ECC</th></tr>${sticks
+        .map(s => `<tr><td>${esc(s.slot)}</td><td>${esc(s.bank || '')}</td><td>${esc(s.mb)} MB</td><td>${esc(s.type)}</td><td>${esc(s.speed)} MT/s</td><td>${esc(s.mfg)}</td><td><code>${esc(s.part)}</code></td><td>${s.dw ? s.dw + '/' + s.tw + 'b' : '--'}</td><td>${s.ecc ? 'Có' : 'Không'}</td></tr>`)
         .join('')}</table>`
     : '<p class="muted">Không đọc được bảng SMBIOS Type 17.</p>';
+
+  const spdHtml = `<div class="card"><h2>Kiểm tra SPD / Firmware RAM (SMBIOS Integrity)</h2>${
+    spdWarns.length
+      ? spdWarns.map(w => `<p class="warn">⚠ ${esc(w)}</p>`).join('') +
+        `<p class="muted">💡 <b>Hướng dẫn nạp lại SPD/FW khi lỗi:</b> Dùng mạch nạp SPD ngoài (đế nạp DDR4/DDR5, RT809H hoặc CH341A + đế chuyển), đọc file <code>.bin</code> từ thanh RAM <b>cùng mã Part Number</b> còn sống rồi nạp sang thanh lỗi (hoặc thay chip EEPROM mới nếu bị khóa ghi PSWP).</p>`
+      : `<p class="ok">✓ SPD / SMBIOS bình thường — Đọc đủ thông số thanh RAM, không phát hiện lệch dung lượng hay tốc độ 0 MT/s.</p>`
+  }</div>`;
+
+  const wheaHtml = `<div class="card"><h2>Nhật ký phần cứng Windows (WHEA-Logger / ECC)</h2>${
+    row.whea_errors > 0
+      ? `<p class="err">Phát hiện ${row.whea_errors} sự kiện WHEA/ECC trong lúc kiểm tra:</p><pre>${esc(wheaMsgs.join('\n') || 'Có sự kiện WHEA trong Event Viewer (System).')}</pre>`
+      : `<p class="ok">✓ 0 sự kiện lỗi phần cứng WHEA/ECC được ghi nhận.</p>`
+  }</div>`;
 
   const patternsHtml = patterns.length
     ? `<table><tr><th>Vòng</th><th>Thuật toán</th><th>Thời gian</th><th>Số lỗi</th><th>Trạng thái</th></tr>${patterns
@@ -167,9 +200,9 @@ function renderPublicReportPage(row, relatedRuns = []) {
     : '<p class="muted">Không có bảng lượt test chi tiết.</p>';
 
   const errorsHtml = errors.length
-    ? `<div class="card"><h2>6. Danh sách địa chỉ lỗi chi tiết (${errors.length} mẫu)</h2><table><tr><th>Giờ</th><th>Bài test</th><th>Địa chỉ ảo</th><th>Vật lý (AWE)</th><th>Kỳ vọng</th><th>Thực tế</th><th>Hướng lật</th><th>Bit</th><th>Chip</th></tr>${errors
-        .map(e => `<tr><td>${esc(e.t)}</td><td>${esc(e.pat)}</td><td><code>${esc(e.va)}</code></td><td><code>${esc(e.pa)}</code></td><td><code>${esc(e.exp)}</code></td><td><code>${esc(e.act)}</code></td><td>${esc(e.flip)}</td><td>${esc(e.bits)}</td><td><b>${esc(e.lane)}</b></td></tr>`)
-        .join('')}</table></div>`
+    ? `<div class="card"><h2>6. Danh sách địa chỉ lỗi chi tiết (${errors.length} mẫu)</h2><div class="tbl-wrap"><table><tr><th>Giờ</th><th>Bài test</th><th>Địa chỉ ảo</th><th>Vật lý (AWE)</th><th>Kỳ vọng</th><th>Thực tế</th><th>XOR</th><th>Hướng lật</th><th>Bit</th><th>Chip</th></tr>${errors
+        .map(e => `<tr><td>${esc(e.t)}</td><td>${esc(e.pat)}</td><td><code>${esc(e.va)}</code></td><td><code>${esc(e.pa)}</code></td><td><code>${esc(e.exp)}</code></td><td><code>${esc(e.act)}</code></td><td><code>${esc(e.xor || '')}</code></td><td>${esc(e.flip)}</td><td>${esc(e.bits)}</td><td><b>${esc(e.lane)}</b></td></tr>`)
+        .join('')}</table></div></div>`
     : '';
 
   const badMemHtml = p.badmemory_script
@@ -200,7 +233,8 @@ function renderPublicReportPage(row, relatedRuns = []) {
   @media print{.actions{display:none}body{background:#fff;color:#000}.card,.kpi,pre{background:#fff;border-color:#ccc;color:#000}th{background:#f1f5f9;color:#000}}
   </style></head><body><div class="wrap">
   <div class="actions">
-    <button class="btn sec" onclick="navigator.clipboard&&navigator.clipboard.writeText(location.href);this.textContent='Đã copy link!'">Copy Link</button>
+    <button class="btn sec" onclick="const b=new Blob([document.documentElement.outerHTML],{type:'text/html'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='BaoCao_RAM_${esc(row.share_code)}.html';a.click()">⬇ Tải HTML</button>
+    <button class="btn sec" onclick="navigator.clipboard&&navigator.clipboard.writeText(location.href);this.textContent='Đã copy!'">Copy Link</button>
     <button class="btn" onclick="window.print()">In / Lưu PDF</button>
   </div>
   <h1>Báo cáo chẩn đoán RAM · <code>${esc(row.share_code)}</code> <span class="${row.total_errors === 0 ? 'ok' : 'err'}" style="font-size:15px">[${esc(statusTag)}]</span></h1>
@@ -209,15 +243,17 @@ function renderPublicReportPage(row, relatedRuns = []) {
     <div class="kpi"><small>Điểm sức khỏe RAM</small><b style="color:${scoreColor}">${row.health_score} / 100</b><small>${esc(p.mode || 'MAX 100%')}</small></div>
     <div class="kpi"><small>Độ phủ RAM vật lý</small><b>${row.tested_mb} MB (${Number(row.coverage_pct || 0).toFixed(0)}%)</b><small>Tổng ${Number(row.total_gb || 0).toFixed(1)} GB${p.reclaimed_mb > 0 ? ' · Dọn +' + p.reclaimed_mb + ' MB' : ''}</small></div>
     <div class="kpi"><small>Tốc độ TB / Thời lượng</small><b>${Number(p.avg_speed || 0).toFixed(0)} MB/s</b><small>Thời gian: ${fmtDur(p.duration_sec)}</small></div>
-    <div class="kpi"><small>Tổng lỗi / WHEA-ECC</small><b style="color:${row.total_errors + row.whea_errors === 0 ? '#34d399' : '#f87171'}">${row.total_errors} / ${row.whea_errors}</b><small>${p.cache_bypass ? 'MOVNTI+CLFLUSH' : 'Managed'} · ${p.awe_active ? 'AWE Physical' : 'VirtualAlloc'}</small></div>
+    <div class="kpi"><small>Tổng lỗi / WHEA-ECC</small><b style="color:${row.total_errors + row.whea_errors === 0 ? '#34d399' : '#f87171'}">${row.total_errors} / ${row.whea_errors}</b><small>${p.cache_bypass ? 'AVX2/MOVNTI+CLFLUSH' : 'Managed'} · ${p.awe_active ? 'AWE Physical' : 'VirtualAlloc'}</small></div>
   </div>
   <div class="card">
-    <h2>1. Kết luận, Phân loại &amp; Khuyến nghị sửa chữa</h2>
+    <h2>1. Kết luận, Định vị thanh/chip lỗi &amp; Khuyến nghị</h2>
     <p class="${row.total_errors === 0 ? 'ok' : 'err'}">${esc(row.verdict)}</p>
+    ${targetRamNote ? `<div style="background:#0f172a;border-left:4px solid #f87171;padding:10px 12px;border-radius:6px;margin:10px 0">${targetRamNote}</div>` : ''}
     <p>Phân loại: <b>${esc(row.classification)}</b>${p.on_battery ? ' · <span class="warn">⚠ Cảnh báo: Máy test khi đang dùng Pin</span>' : ''}</p>
     ${details.map(d => `<p>${esc(d)}</p>`).join('')}
     ${recs.map(r => `<p class="warn">${esc(r)}</p>`).join('')}
   </div>
+  ${spdHtml}
   ${relatedHtml}
   <div class="card">
     <h2>2. Sơ đồ thanh RAM 2 mặt (Rank 0 / Rank 1) &amp; Ma trận 64-bit</h2>
@@ -226,12 +262,13 @@ function renderPublicReportPage(row, relatedRuns = []) {
   </div>
   <div class="card">
     <h2>3. Hiệu năng: Băng thông (GB/s) &amp; Độ trễ Pointer-Chasing (L1 → DRAM)</h2>
-    <div class="tbl-wrap"><table><tr><th>Write (MOVNTI)</th><th>Read (64-bit)</th><th>Copy</th><th>Lý thuyết SMBIOS</th></tr>
+    <div class="tbl-wrap"><table><tr><th>Write (AVX2/MOVNTI)</th><th>Read (64-bit)</th><th>Copy</th><th>Lý thuyết SMBIOS</th></tr>
     <tr><td><b>${Number(bench.write || 0).toFixed(2)} GB/s</b></td><td><b>${Number(bench.read || 0).toFixed(2)} GB/s</b></td><td><b>${Number(bench.copy || 0).toFixed(2)} GB/s</b></td><td>~${Number(bench.theory || 0).toFixed(1)} GB/s</td></tr></table></div>
     ${svgLat ? `<svg width="100%" viewBox="0 0 840 165" xmlns="http://www.w3.org/2000/svg" style="margin-top:12px">${svgLat}</svg>` : ''}
   </div>
   <div class="card"><h2>4. Thông số thanh RAM (SMBIOS Type 17)</h2><div class="tbl-wrap">${sticksHtml}</div></div>
   <div class="card"><h2>5. Chi tiết các bài test (${patterns.length} lượt)</h2><div class="tbl-wrap">${patternsHtml}</div></div>
+  ${wheaHtml}
   ${errorsHtml}
   ${badMemHtml}
   <p class="muted" style="text-align:center">RamTest Pro · TRUONGPHAT · <a href="/">← Quay lại Trung tâm Sổ lỗi &amp; Mọi lần test</a></p>
@@ -248,7 +285,7 @@ export async function handle(req, env, page) {
 
   if (req.method === 'GET' && path === '/v1/config') {
     return Response.json(
-      { latest_version: '1.2.0', notice: '', telemetry_enabled: true },
+      { latest_version: '2.0.1', notice: '', telemetry_enabled: true },
       { headers: HEADERS }
     );
   }
@@ -303,9 +340,14 @@ export async function handle(req, env, page) {
   const db = env.DB;
 
   if (isReportCreate) {
-    const body = await readJson(req, 65536);
+    const body = await readJson(req, 131072);
     if (!body || !textOk(body.model || '', 64) || !textOk(body.version || '', 24)) return reply(400);
     const shareCode = genShareCode();
+    let payloadStr = JSON.stringify(body);
+    if (payloadStr.length > 110000 && Array.isArray(body.errors)) {
+      body.errors = body.errors.slice(0, 40);
+      payloadStr = JSON.stringify(body);
+    }
     await db
       .prepare(
         `INSERT INTO reports
@@ -315,7 +357,7 @@ export async function handle(req, env, page) {
       .bind(
         shareCode,
         String(body.case_id || '').slice(0, 64),
-        String(body.version || '1.2.0').slice(0, 24),
+        String(body.version || '2.0.1').slice(0, 24),
         String(body.model || 'Windows PC').slice(0, 64),
         String(body.cpu || '').slice(0, 80),
         String(body.os || '').slice(0, 64),
@@ -327,7 +369,7 @@ export async function handle(req, env, page) {
         Math.max(0, Math.floor(Number(body.whea_errors || 0))),
         String(body.classification || '').slice(0, 80),
         String(body.verdict || '').slice(0, 240),
-        JSON.stringify(body).slice(0, 60000)
+        payloadStr
       )
       .run();
     return Response.json(
@@ -389,9 +431,20 @@ export async function handle(req, env, page) {
       try { p = JSON.parse(r.payload_json || '{}'); } catch {}
       const lanes = Array.isArray(p.lane_errors) ? p.lane_errors : [0,0,0,0,0,0,0,0];
       const badChips = lanes.map((v, i) => v > 0 ? 'C' + (i + 1) : '').filter(Boolean).join(',');
-      const ramSummary = Array.isArray(p.sticks) && p.sticks.length
-        ? `${p.sticks[0].mfg || ''} ${p.sticks[0].type || ''} ${p.sticks[0].speed || ''}MT/s`.trim()
-        : '';
+      let ramSummary = '';
+      if (Array.isArray(p.sticks) && p.sticks.length) {
+        const s0 = p.sticks[0];
+        const allSame = p.sticks.every(s => s.mb === s0.mb && s.mfg === s0.mfg && s.part === s0.part);
+        const fmtCap = mb => mb >= 1024 ? `${Math.round(mb / 1024)}G` : `${mb}M`;
+        if (allSame) {
+          ramSummary = `${p.sticks.length}×${fmtCap(s0.mb || 0)} ${s0.type || ''} ${s0.speed || ''} ${s0.mfg || ''} ${s0.part ? '(' + s0.part + ')' : ''}`.trim();
+        } else {
+          ramSummary = p.sticks.map(s => `${fmtCap(s.mb || 0)} ${s.type || ''} ${s.mfg || ''} ${s.part || ''}`.trim()).join(' + ');
+        }
+      }
+      const patList = Array.isArray(p.patterns) ? p.patterns : [];
+      const patPass = patList.filter(x => !x.err).length;
+      const spdWarnCount = Array.isArray(p.spd_warnings) ? p.spd_warnings.length : 0;
       return {
         share_code: r.share_code,
         case_id: r.case_id,
@@ -399,6 +452,9 @@ export async function handle(req, env, page) {
         model: r.model,
         cpu: r.cpu,
         ram: ramSummary,
+        stick_count: Array.isArray(p.sticks) ? p.sticks.length : 0,
+        pat_summary: patList.length ? `${patPass}/${patList.length}` : '--',
+        spd_warn: spdWarnCount,
         total_gb: r.total_gb,
         tested_mb: r.tested_mb,
         coverage_pct: r.coverage_pct,

@@ -76,6 +76,7 @@ namespace RamTestPro
 
         // Page 5: Hardware & WHEA
         private DataGridView _gridSticks;
+        private Label _lblSpdStatus;
         private TextBox _txtWhea;
 
         // Page 6: Logs & Errors
@@ -563,8 +564,18 @@ namespace RamTestPro
             _gridSticks.Columns.Add("Mfg", "Hãng");
             _gridSticks.Columns.Add("Part", "Mã linh kiện");
             _gridSticks.Columns.Add("Ecc", "ECC");
+            _lblSpdStatus = new Label
+            {
+                Text = "Đang kiểm tra SPD / SMBIOS...",
+                Font = new Font("Segoe UI", 9.0f, FontStyle.Bold),
+                ForeColor = Theme.AccentGreen,
+                Dock = DockStyle.Bottom,
+                Height = 32,
+                TextAlign = ContentAlignment.MiddleLeft
+            };
             stickCard.Controls.Add(_gridSticks);
             stickCard.Controls.Add(lblSticks);
+            stickCard.Controls.Add(_lblSpdStatus);
             root.Controls.Add(stickCard, 0, 0);
 
             var wheaCard = new RoundedCard { Dock = DockStyle.Fill };
@@ -678,6 +689,17 @@ namespace RamTestPro
                 int ch = _sticks.Count >= 2 ? 2 : 1;
                 double theory = (maxSpeed * 8.0 * ch) / 1000.0;
                 _lblBenchTheory.Text = string.Format("Lý thuyết SMBIOS ({0} MT/s × {1} kênh): ~{2:0.0} GB/s", maxSpeed, ch, theory);
+            }
+            var spdWarns = HardwareInfo.CheckSmbiosSpdIntegrity(mem, _sticks);
+            if (spdWarns.Count == 0)
+            {
+                _lblSpdStatus.Text = "✓ SPD / Firmware RAM bình thường — SMBIOS đầy đủ, không lệch dung lượng hay 0 MT/s.";
+                _lblSpdStatus.ForeColor = Theme.AccentGreen;
+            }
+            else
+            {
+                _lblSpdStatus.Text = "⚠ Cảnh báo SPD/FW: " + string.Join(" | ", spdWarns);
+                _lblSpdStatus.ForeColor = Theme.AccentAmber;
             }
             RefreshWhea24h();
         }

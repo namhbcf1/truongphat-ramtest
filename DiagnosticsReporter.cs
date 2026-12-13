@@ -52,7 +52,7 @@ namespace RamTestPro
         public const string CollectorUrl = BaseUrl + "/v1/events";
         public const string ReportsUrl = BaseUrl + "/v1/reports";
         public const string DashboardUrl = BaseUrl + "/";
-        public const string AppVersion = "2.0.0";
+        public const string AppVersion = "2.0.1";
 
         private static int _osBuild = 0;
         private static string _model;
@@ -410,6 +410,28 @@ namespace RamTestPro
                     : "";
                 sb.AppendFormat("\"badmemory_script\":\"{0}\",", JsonEscape(bmScript.Length > 2000 ? bmScript.Substring(0, 2000) : bmScript));
 
+                // SPD / SMBIOS integrity warnings
+                var spdWarns = HardwareInfo.CheckSmbiosSpdIntegrity(ctx.Memory, ctx.Sticks);
+                sb.Append("\"spd_warnings\":[");
+                for (int i = 0; i < spdWarns.Count; i++)
+                {
+                    if (i > 0) sb.Append(",");
+                    sb.AppendFormat("\"{0}\"", JsonEscape(CleanText(spdWarns[i], 240, "")));
+                }
+                sb.Append("],");
+
+                // WHEA messages
+                sb.Append("\"whea_messages\":[");
+                if (ctx.Whea != null && ctx.Whea.RecentMessages != null)
+                {
+                    for (int i = 0; i < Math.Min(10, ctx.Whea.RecentMessages.Count); i++)
+                    {
+                        if (i > 0) sb.Append(",");
+                        sb.AppendFormat("\"{0}\"", JsonEscape(CleanText(ctx.Whea.RecentMessages[i], 200, "")));
+                    }
+                }
+                sb.Append("],");
+
                 // Sticks
                 sb.Append("\"sticks\":[");
                 if (ctx.Sticks != null)
@@ -418,9 +440,9 @@ namespace RamTestPro
                     {
                         if (i > 0) sb.Append(",");
                         var s = ctx.Sticks[i];
-                        sb.AppendFormat(inv, "{{\"slot\":\"{0}\",\"mb\":{1},\"type\":\"{2}\",\"speed\":{3},\"mfg\":\"{4}\",\"part\":\"{5}\",\"ecc\":{6}}}",
-                            JsonEscape(s.DeviceLocator), s.CapacityMB, JsonEscape(s.MemoryType), s.SpeedMHz,
-                            JsonEscape(s.Manufacturer), JsonEscape(s.PartNumber), s.HasEcc ? "true" : "false");
+                        sb.AppendFormat(inv, "{{\"slot\":\"{0}\",\"bank\":\"{1}\",\"mb\":{2},\"type\":\"{3}\",\"speed\":{4},\"mfg\":\"{5}\",\"part\":\"{6}\",\"dw\":{7},\"tw\":{8},\"ecc\":{9}}}",
+                            JsonEscape(s.DeviceLocator), JsonEscape(s.BankLocator ?? ""), s.CapacityMB, JsonEscape(s.MemoryType), s.SpeedMHz,
+                            JsonEscape(s.Manufacturer), JsonEscape(s.PartNumber), s.DataWidth, s.TotalWidth, s.HasEcc ? "true" : "false");
                     }
                 }
                 sb.Append("],");
@@ -445,11 +467,11 @@ namespace RamTestPro
                 }
                 sb.Append("],");
 
-                // Patterns (latest 48)
+                // Patterns (latest 64)
                 sb.Append("\"patterns\":[");
                 if (ctx.Patterns != null)
                 {
-                    int startIdx = Math.Max(0, ctx.Patterns.Count - 48);
+                    int startIdx = Math.Max(0, ctx.Patterns.Count - 64);
                     for (int i = startIdx; i < ctx.Patterns.Count; i++)
                     {
                         if (i > startIdx) sb.Append(",");
@@ -460,19 +482,19 @@ namespace RamTestPro
                 }
                 sb.Append("],");
 
-                // Detailed errors (top 50)
+                // Detailed errors (top 100 including XOR mask)
                 sb.Append("\"errors\":[");
                 if (ctx.Errors != null)
                 {
-                    int maxErr = Math.Min(50, ctx.Errors.Count);
+                    int maxErr = Math.Min(100, ctx.Errors.Count);
                     for (int i = 0; i < maxErr; i++)
                     {
                         if (i > 0) sb.Append(",");
                         var e = ctx.Errors[i];
-                        sb.AppendFormat(inv, "{{\"t\":\"{0:HH:mm:ss}\",\"pat\":\"{1}\",\"va\":\"0x{2:X16}\",\"pa\":\"{3}\",\"exp\":\"0x{4:X16}\",\"act\":\"0x{5:X16}\",\"flip\":\"{6}\",\"bits\":\"{7}\",\"lane\":\"{8}\"}}",
+                        sb.AppendFormat(inv, "{{\"t\":\"{0:HH:mm:ss}\",\"pat\":\"{1}\",\"va\":\"0x{2:X16}\",\"pa\":\"{3}\",\"exp\":\"0x{4:X16}\",\"act\":\"0x{5:X16}\",\"xor\":\"0x{6:X16}\",\"flip\":\"{7}\",\"bits\":\"{8}\",\"lane\":\"{9}\"}}",
                             e.Timestamp, JsonEscape(e.PatternName), e.VirtualAddress,
                             e.HasPhysicalAddress ? ("0x" + e.PhysicalAddress.ToString("X12")) : "N/A",
-                            e.Expected, e.Actual, JsonEscape(e.FlipDirection), JsonEscape(e.FaultyBitsText), JsonEscape(e.FaultyLanesText));
+                            e.Expected, e.Actual, e.XorMask, JsonEscape(e.FlipDirection), JsonEscape(e.FaultyBitsText), JsonEscape(e.FaultyLanesText));
                     }
                 }
                 sb.Append("]}");
@@ -500,5 +522,6 @@ namespace RamTestPro
         }
     }
 }
+
 
 

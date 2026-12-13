@@ -349,6 +349,47 @@ namespace RamTestPro
             }
         }
 
+        public static List<string> CheckSmbiosSpdIntegrity(MemoryStatusInfo mem, List<RamStickInfo> sticks)
+        {
+            var warnings = new List<string>();
+            if (sticks == null || sticks.Count == 0)
+            {
+                warnings.Add("Không đọc được bảng SMBIOS Type 17 (có thể do máy ảo, BIOS ẩn SMBIOS hoặc chip SPD không phản hồi).");
+                return warnings;
+            }
+
+            ulong smbiosTotalMB = 0;
+            int badSpeedCount = 0;
+            int unknownPartCount = 0;
+
+            foreach (var s in sticks)
+            {
+                smbiosTotalMB += s.CapacityMB;
+                if (s.SpeedMHz <= 0) badSpeedCount++;
+                if (string.IsNullOrWhiteSpace(s.PartNumber) || s.PartNumber.IndexOf("Unknown", StringComparison.OrdinalIgnoreCase) >= 0)
+                    unknownPartCount++;
+            }
+
+            ulong osTotalMB = mem != null ? (mem.TotalPhysicalBytes / (1024UL * 1024UL)) : 0;
+            if (smbiosTotalMB > 0 && osTotalMB > 0)
+            {
+                long diffMB = (long)smbiosTotalMB - (long)osTotalMB;
+                // Allow up to ~2.5 GB reserved by iGPU/hardware; flag if huge mismatch (>20% missing)
+                if (diffMB > 2560 && (double)osTotalMB < smbiosTotalMB * 0.80)
+                {
+                    warnings.Add(string.Format("Lệch dung lượng RAM bất thường: SMBIOS thấy {0} MB nhưng Windows chỉ nhận {1} MB (thiếu {2} MB) — nghi lỗi SPD/FW, cong chân socket CPU hoặc 1 thanh không ăn kênh!",
+                        smbiosTotalMB, osTotalMB, diffMB));
+                }
+            }
+
+            if (badSpeedCount > 0)
+                warnings.Add(string.Format("Có {0} thanh/kênh báo tốc độ 0 MT/s — kiểm tra lại tiếp xúc khe RAM hoặc dữ liệu SPD.", badSpeedCount));
+            if (unknownPartCount == sticks.Count && sticks.Count > 0)
+                warnings.Add("Không đọc được mã linh kiện (Part Number) từ SPD — có thể RAM OEM không ghi đủ SPD hoặc lỗi nhẹ vùng SPD.");
+
+            return warnings;
+        }
+
         public static WheaErrorSummary CheckWheaErrorsSince(DateTime since)
         {
             var summary = new WheaErrorSummary();

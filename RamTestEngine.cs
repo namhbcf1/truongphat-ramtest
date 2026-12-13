@@ -1501,7 +1501,7 @@ namespace RamTestPro
             sb.AppendLine(string.Format("<div class='kpi'><small>Tổng lỗi / WHEA-ECC</small><b style='color:{0}'>{1} / {2}</b><small>{3} • {4}</small></div>",
                 (diag.TotalErrors == 0 && (whea == null || whea.TotalEvents == 0)) ? "#34d399" : "#f87171",
                 diag.TotalErrors, whea != null ? whea.TotalEvents : 0,
-                NativeMemoryOps.IsNativeAvailable ? "MOVNTI+CLFLUSH" : "Managed",
+                NativeMemoryOps.HasAvx2 ? "AVX2 VMOVNTDQ+CLFLUSH" : (NativeMemoryOps.IsNativeAvailable ? "MOVNTI+CLFLUSH" : "Managed"),
                 usedAwe ? "AWE Physical" : "VirtualAlloc"));
             sb.AppendLine("</div>");
 
@@ -1516,9 +1516,43 @@ namespace RamTestPro
                     testedMB, covPct, diag.TotalErrors == 0 ? "ok" : "err", diag.TotalErrors, whea != null ? whea.TotalEvents : 0, diag.HealthScore));
             }
 
-            // 1. Verdict & Diagnosis
-            sb.AppendLine("<div class='card'><h2>1. Kết luận, Phân loại lỗi & Khuyến nghị</h2>");
+            // 1. Verdict & Diagnosis + Faulty RAM Locator
+            sb.AppendLine("<div class='card'><h2>1. Kết luận, Định vị thanh/chip lỗi & Khuyến nghị</h2>");
             sb.AppendLine(string.Format("<p class='{0}'>{1}</p>", diag.TotalErrors == 0 ? "ok" : "err", System.Net.WebUtility.HtmlEncode(diag.Verdict)));
+            if (diag.TotalErrors > 0 || (whea != null && whea.TotalEvents > 0))
+            {
+                var badChips = new List<string>();
+                for (int i = 0; i < 8; i++)
+                    if (diag.LaneErrorCounts[i] > 0)
+                        badChips.Add(string.Format("C{0} (bit {1}-{2}: {3} lỗi)", i + 1, i * 8, i * 8 + 7, diag.LaneErrorCounts[i]));
+                bool isLpddr = sticks != null && sticks.Any(s => (s.MemoryType ?? "").ToUpperInvariant().Contains("LPDDR"));
+                string note;
+                if (isLpddr)
+                {
+                    var s0 = sticks[0];
+                    note = string.Format("🎯 RAM HÀN ONBOARD ({0} {1} MT/s · {2} {3}): Lỗi trên byte lane <b>{4}</b>. Dùng script <code>bcdedit {{badmemory}}</code> bên dưới để cách ly trang vật lý lỗi hoặc đóng lại chip nhớ.",
+                        System.Net.WebUtility.HtmlEncode(s0.MemoryType), s0.SpeedMHz, System.Net.WebUtility.HtmlEncode(s0.Manufacturer), System.Net.WebUtility.HtmlEncode(s0.PartNumber),
+                        System.Net.WebUtility.HtmlEncode(badChips.Count > 0 ? string.Join(", ", badChips) : "chưa rõ"));
+                }
+                else if (sticks != null && sticks.Count == 1)
+                {
+                    var s = sticks[0];
+                    note = string.Format("🎯 CHỐT THANH LỖI DUY NHẤT: <b>{0} — {1} MB {2} {3} MT/s · {4} ({5})</b>{6}",
+                        System.Net.WebUtility.HtmlEncode(s.DeviceLocator), s.CapacityMB, System.Net.WebUtility.HtmlEncode(s.MemoryType), s.SpeedMHz,
+                        System.Net.WebUtility.HtmlEncode(s.Manufacturer), System.Net.WebUtility.HtmlEncode(s.PartNumber),
+                        badChips.Count > 0 ? ("<br>🔎 Vị trí chip lỗi: <b>" + System.Net.WebUtility.HtmlEncode(string.Join(" · ", badChips)) + "</b>") : "");
+                }
+                else if (sticks != null && sticks.Count > 1)
+                {
+                    note = string.Format("⚠ ĐANG CẮM {0} THANH XEN KẼ KÊNH: Windows không phân biệt được thanh nào đang lỗi ở lane <b>{1}</b>. Hãy tháo ra test <b>TỪNG THANH MỘT</b> để chốt đúng thanh hỏng trước khi nhấc chip!",
+                        sticks.Count, System.Net.WebUtility.HtmlEncode(badChips.Count > 0 ? string.Join(", ", badChips) : "chưa rõ"));
+                }
+                else
+                {
+                    note = "🔎 Phát hiện lỗi ở lane <b>" + System.Net.WebUtility.HtmlEncode(badChips.Count > 0 ? string.Join(", ", badChips) : "chưa rõ") + "</b>.";
+                }
+                sb.AppendLine("<div style='background:#0f172a;border-left:4px solid #f87171;padding:10px 12px;border-radius:6px;margin:10px 0'>" + note + "</div>");
+            }
             sb.AppendLine(string.Format("<p>Phân loại: <b>{0}</b> • Địa chỉ lỗi duy nhất: <b>{1}</b> • Trang vật lý PFN lỗi: <b>{2}</b></p>",
                 System.Net.WebUtility.HtmlEncode(diag.FaultClassification), diag.UniqueAddresses, diag.FaultyPhysicalPages.Count));
             foreach (var d in diag.Details) sb.AppendLine("<p>" + System.Net.WebUtility.HtmlEncode(d) + "</p>");
@@ -1527,6 +1561,21 @@ namespace RamTestPro
             {
                 sb.AppendLine("<h3>Lệnh cách ly trang RAM hỏng (Windows BadMemoryList cho RAM Onboard)</h3>");
                 sb.AppendLine("<pre>" + System.Net.WebUtility.HtmlEncode(AweMemoryManager.BuildBadMemoryScript(diag.FaultyPhysicalPages)) + "</pre>");
+            }
+            sb.AppendLine("</div>");
+
+            // SPD / Firmware Integrity Card
+            var spdWarns = HardwareInfo.CheckSmbiosSpdIntegrity(mem, sticks);
+            sb.AppendLine("<div class='card'><h2>Kiểm tra SPD / Firmware RAM (SMBIOS Integrity)</h2>");
+            if (spdWarns.Count > 0)
+            {
+                foreach (var w in spdWarns)
+                    sb.AppendLine("<p class='warn'>⚠ " + System.Net.WebUtility.HtmlEncode(w) + "</p>");
+                sb.AppendLine("<p style='color:#94a3b8'>💡 <b>Hướng dẫn nạp lại SPD/FW khi lỗi:</b> Dùng mạch nạp SPD ngoài (đế nạp DDR4/DDR5, RT809H hoặc CH341A + đế chuyển), đọc file <code>.bin</code> từ thanh RAM <b>cùng mã Part Number</b> còn sống rồi nạp sang thanh lỗi (hoặc thay chip EEPROM mới nếu bị khóa ghi PSWP).</p>");
+            }
+            else
+            {
+                sb.AppendLine("<p class='ok'>✓ SPD / SMBIOS bình thường — Đọc đủ thông số thanh RAM, không phát hiện lệch dung lượng hay tốc độ 0 MT/s.</p>");
             }
             sb.AppendLine("</div>");
 
@@ -1588,7 +1637,7 @@ namespace RamTestPro
             sb.AppendLine("<div class='card'><h2>4. Hiệu năng: Băng thông (GB/s) & Độ trễ Pointer-Chasing (L1 → DRAM)</h2>");
             if (bench != null && (bench.ReadGBps > 0 || bench.WriteGBps > 0))
             {
-                sb.AppendLine("<table><tr><th>Write (MOVNTI)</th><th>Read (64-bit)</th><th>Copy</th><th>Băng thông lý thuyết (SMBIOS)</th></tr>");
+                sb.AppendLine("<table><tr><th>Write (AVX2/MOVNTI)</th><th>Read (64-bit)</th><th>Copy</th><th>Băng thông lý thuyết (SMBIOS)</th></tr>");
                 sb.AppendLine(string.Format("<tr><td><b>{0:0.00} GB/s</b></td><td><b>{1:0.00} GB/s</b></td><td><b>{2:0.00} GB/s</b></td><td>~{3:0.0} GB/s</td></tr></table>",
                     bench.WriteGBps, bench.ReadGBps, bench.CopyGBps, bench.TheoreticalGBps));
             }

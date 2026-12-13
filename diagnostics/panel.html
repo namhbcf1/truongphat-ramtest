@@ -76,6 +76,7 @@
       <select id="fStatus">
         <option value="">Tất cả kết quả</option>
         <option value="ERR">Chỉ ca CÓ LỖI (FAIL / WHEA)</option>
+        <option value="SPD">Chỉ ca cảnh báo SPD/FW</option>
         <option value="PASS">Chỉ ca ĐẠT (PASS)</option>
         <option value="STOPPED">Dừng giữa chừng</option>
       </select>
@@ -84,7 +85,7 @@
     <div class="tbl-wrap">
       <table>
         <thead>
-          <tr><th>Báo cáo (HTML)</th><th>Mã ca</th><th>Thời gian</th><th>Máy &amp; Cấu hình</th><th>Độ phủ test</th><th>Tốc độ / TG</th><th>Chip lỗi</th><th>Điểm</th><th>Kết quả</th></tr>
+          <tr><th>Báo cáo (HTML)</th><th>Mã ca</th><th>Thời gian</th><th>Máy &amp; Thanh RAM</th><th>Bài đạt</th><th>Độ phủ</th><th>Chip lỗi / SPD</th><th>Điểm</th><th>Kết quả</th></tr>
         </thead>
         <tbody id="tbRuns"></tbody>
       </table>
@@ -124,7 +125,7 @@
   <!-- TAB 4: QUICK LOOKUP -->
   <div id="vLookup" class="card" hidden>
     <h2 style="margin-top:0;color:#38bdf8">Tra cứu nhanh báo cáo theo Mã (TP-XXXXXX)</h2>
-    <p class="muted">Nhập mã báo cáo từ khách hàng hoặc tem máy để mở trực tiếp trang HTML đầy đủ sơ đồ chip &amp; kết quả 12 bài test.</p>
+    <p class="muted">Nhập mã báo cáo từ khách hàng hoặc tem máy để mở trực tiếp trang HTML đầy đủ sơ đồ chip, kiểm tra SPD/FW &amp; kết quả 22 bài test.</p>
     <div class="controls">
       <input id="lookupCode" placeholder="Ví dụ: TP-J8EY6P" style="width:260px;font-weight:700;text-transform:uppercase">
       <button id="btnGoLookup" class="primary">Mở báo cáo đầy đủ →</button>
@@ -187,6 +188,7 @@ function getFilteredRuns() {
   return runs.filter(r => {
     const hasErr = r.total_errors > 0 || r.whea_errors > 0 || r.run_status === 'FAIL' || r.run_status === 'WHEA';
     if (fs === 'ERR' && !hasErr) return false;
+    if (fs === 'SPD' && !(r.spd_warn > 0)) return false;
     if (fs === 'PASS' && (hasErr || r.run_status === 'STOPPED')) return false;
     if (fs === 'STOPPED' && r.run_status !== 'STOPPED') return false;
     return [r.share_code, r.case_id, r.model, r.cpu, r.ram, r.bad_chips, r.classification, r.run_status].join(' ').toLowerCase().includes(q);
@@ -235,10 +237,11 @@ function render() {
     const td0 = document.createElement('td');
     const a = document.createElement('a'); a.href = '/r/' + r.share_code; a.textContent = '📄 ' + r.share_code; a.target = '_blank';
     td0.appendChild(a); tr.appendChild(td0);
+    const chipCell = (r.bad_chips ? 'Chip ' + r.bad_chips : 'Chip OK') + (r.spd_warn > 0 ? ' · ⚠ SPD' : '');
     [r.case_id||'--', fmtTime(r.created_at), [r.model, r.cpu, r.ram].filter(Boolean).join(' · '),
+     r.pat_summary || '--',
      r.tested_mb+' MB ('+Number(r.coverage_pct||0).toFixed(0)+'%)',
-     (r.avg_speed ? Number(r.avg_speed).toFixed(0)+' MB/s' : '--') + ' · ' + fmtDur(r.duration_sec),
-     r.bad_chips || 'OK', r.health_score + '/100', null].forEach((val, idx) => {
+     chipCell, r.health_score + '/100', null].forEach((val, idx) => {
       const td = document.createElement('td');
       if (idx === 7) {
         const sp = document.createElement('span');
@@ -248,7 +251,7 @@ function render() {
         td.appendChild(sp);
       } else {
         td.textContent = val;
-        if (idx === 5 && r.bad_chips) { td.style.color = '#f87171'; td.style.fontWeight = '700'; }
+        if (idx === 5 && (r.bad_chips || r.spd_warn > 0)) { td.style.color = r.bad_chips ? '#f87171' : '#fbbf24'; td.style.fontWeight = '700'; }
       }
       tr.appendChild(td);
     });
@@ -299,10 +302,10 @@ function render() {
 
 $('btnCsv').onclick = () => {
   const f = getFilteredRuns();
-  const header = ['MaBaoCao','MaCa','ThoiGian','May','CPU','RAM','DaTestMB','DoPhuPct','ChipLoi','LoiRAM','WHEA','Diem','KetQua','Link'];
+  const header = ['MaBaoCao','MaCa','ThoiGian','May','CPU','RAM','BaiDat','DaTestMB','DoPhuPct','ChipLoi','CanhBaoSPD','LoiRAM','WHEA','Diem','KetQua','Link'];
   const lines = [header.join(',')];
   for (const r of f) {
-    lines.push([r.share_code, r.case_id, fmtTime(r.created_at), r.model, r.cpu, r.ram, r.tested_mb, r.coverage_pct, r.bad_chips, r.total_errors, r.whea_errors, r.health_score, r.run_status, location.origin+'/r/'+r.share_code]
+    lines.push([r.share_code, r.case_id, fmtTime(r.created_at), r.model, r.cpu, r.ram, r.pat_summary, r.tested_mb, r.coverage_pct, r.bad_chips, r.spd_warn, r.total_errors, r.whea_errors, r.health_score, r.run_status, location.origin+'/r/'+r.share_code]
       .map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(','));
   }
   const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });

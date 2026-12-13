@@ -15,6 +15,9 @@ namespace RamTestPro
         public int LogicalProcessors;
         public string OsVersion;
         public bool IsAdmin;
+        public bool IsOnBattery;
+        public int BatteryPercent;
+        public bool IsWinPe;
     }
 
     public class MemoryStatusInfo
@@ -90,6 +93,31 @@ namespace RamTestPro
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern uint GetSystemFirmwareTable(uint FirmwareTableProviderSignature, uint FirmwareTableID, IntPtr pFirmwareTableBuffer, uint BufferSize);
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SYSTEM_POWER_STATUS
+        {
+            public byte ACLineStatus; // 0 = Offline (Battery), 1 = Online (AC), 255 = Unknown
+            public byte BatteryFlag;
+            public byte BatteryLifePercent;
+            public byte SystemStatusFlag;
+            public uint BatteryLifeTime;
+            public uint BatteryFullLifeTime;
+        }
+
+        [DllImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS lpSystemPowerStatus);
+
+        public static bool DetectWinPe()
+        {
+            try
+            {
+                using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\MiniNT"))
+                    return k != null;
+            }
+            catch { return false; }
+        }
+
         public static SystemMachineInfo GetMachineInfo()
         {
             string cpu = "Unknown CPU";
@@ -122,13 +150,29 @@ namespace RamTestPro
             }
             catch { }
 
+            bool onBattery = false;
+            int batPct = 100;
+            try
+            {
+                SYSTEM_POWER_STATUS pwr;
+                if (GetSystemPowerStatus(out pwr))
+                {
+                    onBattery = (pwr.ACLineStatus == 0);
+                    batPct = pwr.BatteryLifePercent <= 100 ? pwr.BatteryLifePercent : 100;
+                }
+            }
+            catch { }
+
             return new SystemMachineInfo
             {
                 MachineName = Environment.MachineName,
                 CpuName = cpu,
                 LogicalProcessors = Environment.ProcessorCount,
                 OsVersion = os,
-                IsAdmin = IsAdministrator()
+                IsAdmin = IsAdministrator(),
+                IsOnBattery = onBattery,
+                BatteryPercent = batPct,
+                IsWinPe = DetectWinPe()
             };
         }
 

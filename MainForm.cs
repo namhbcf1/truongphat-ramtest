@@ -19,6 +19,7 @@ namespace RamTestPro
         private SystemMachineInfo _machine;
         private List<RamStickInfo> _sticks = new List<RamStickInfo>();
         private WheaErrorSummary _lastWhea;
+        private TestHistoryEntry _previousRun;
 
         private readonly List<Button> _navButtons = new List<Button>();
         private readonly List<Panel> _pages = new List<Panel>();
@@ -31,9 +32,11 @@ namespace RamTestPro
         private RadialGauge _gauge;
         private Label _lblMaxRamInfo;
         private ComboBox _cmbLoopMode;
+        private TextBox _txtCaseId;
         private Button _btnStart;
         private Button _btnStop;
         private Button _btnExport;
+        private Button _btnShare;
         private Label _lblStatSpeed;
         private Label _lblStatTime;
         private Label _lblStatErrors;
@@ -92,11 +95,20 @@ namespace RamTestPro
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
             AutoEnsureAwePrivilege();
+            _previousRun = FlightRecorder.GetPreviousHistory();
+            DiagnosticsReporter.FlushOfflineQueueAsync();
             BuildLayout();
             LoadHardwareInfo();
             BindEngineEvents();
             ShowPage(0);
             CheckUpdatesInBackground(false);
+
+            string bsodNote = FlightRecorder.CheckPreviousCrashOrBsod();
+            if (!string.IsNullOrEmpty(bsodNote))
+            {
+                _txtLog.AppendText("[HỘP ĐEN BSOD] " + bsodNote + Environment.NewLine);
+                Shown += (s, e) => MessageBox.Show(bsodNote, "Hộp đen phát hiện BSOD lần test trước", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         }
 
         private void AutoEnsureAwePrivilege()
@@ -306,21 +318,27 @@ namespace RamTestPro
             };
             cfgGrid.Controls.Add(_lblMaxRamInfo, 0, 0);
 
-            var loopRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(0, 6, 0, 6) };
-            loopRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 118f));
+            var loopRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, Padding = new Padding(0, 6, 0, 6) };
+            loopRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 80f));
             loopRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            var lblLoop = new Label { Text = "Chế độ chạy:", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
-            _cmbLoopMode = new DarkComboBox { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 9.5f) };
+            loopRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 76f));
+            loopRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 106f));
+            var lblLoop = new Label { Text = "Chế độ:", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
+            _cmbLoopMode = new DarkComboBox { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 9f) };
             _cmbLoopMode.Items.AddRange(new object[] {
-                "∞  Không giới hạn — Burn-in liên tục tới khi bấm Dừng (12 bài)",
-                "1  vòng toàn diện — 12 bài + Bench GB/s + Độ trễ L1→DRAM",
-                "4  vòng tiêu chuẩn — Kiểm tra kỹ sau khi thay chip RAM",
+                "∞  Không giới hạn — Burn-in liên tục tới khi Dừng (12 bài)",
+                "1  vòng toàn diện — 12 bài + Bench + Độ trễ L1→DRAM",
+                "4  vòng tiêu chuẩn — Kiểm tra sau khi thay chip RAM",
                 "8  vòng ép sâu — Bắt lỗi chập chờn theo nhiệt",
                 "16 vòng Burn-in dài — Kiểm định ổn định tuyệt đối"
             });
-            _cmbLoopMode.SelectedIndex = 0; // Default: Unlimited MAX 100%!
+            _cmbLoopMode.SelectedIndex = 0;
+            var lblCase = new Label { Text = "Mã ca:", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleRight, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 9f, FontStyle.Bold), Padding = new Padding(0, 0, 6, 0) };
+            _txtCaseId = new TextBox { Dock = DockStyle.Fill, BackColor = Theme.SidebarBg, ForeColor = Theme.AccentCyan, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 9.3f, FontStyle.Bold), Margin = new Padding(0, 4, 0, 4) };
             loopRow.Controls.Add(lblLoop, 0, 0);
             loopRow.Controls.Add(_cmbLoopMode, 1, 0);
+            loopRow.Controls.Add(lblCase, 2, 0);
+            loopRow.Controls.Add(_txtCaseId, 3, 0);
             cfgGrid.Controls.Add(loopRow, 0, 1);
 
             var lblBadges = new Label
@@ -330,19 +348,21 @@ namespace RamTestPro
                 AutoEllipsis = true,
                 ForeColor = Theme.TextMuted,
                 Font = new Font("Segoe UI", 8.6f),
-                Text = "12 bài: OwnAddr • March C- • MOVNTI/CLFLUSH • Walking • MovingInv • Random • Mod-20 • Rowhammer • IMC • Bit Fade"
+                Text = "Tự động dọn Standby RAM tối đa • Hộp đen BSOD • Đủ 12 thuật toán MOVNTI/CLFLUSH"
             };
             cfgGrid.Controls.Add(lblBadges, 0, 2);
 
-            var btnBar = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Padding = new Padding(0, 12, 0, 0) };
-            _btnStart = CreateActionButton("▶  Bắt đầu MAX 100%", new Size(182, 40), Theme.AccentBlue);
+            var btnBar = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Padding = new Padding(0, 10, 0, 0) };
+            _btnStart = CreateActionButton("▶ Bắt đầu MAX 100%", new Size(160, 40), Theme.AccentBlue);
             _btnStart.Click += OnStartClick;
-            _btnStop = CreateActionButton("■  Dừng", new Size(96, 40), Theme.AccentRed);
+            _btnStop = CreateActionButton("■ Dừng", new Size(80, 40), Theme.AccentRed);
             _btnStop.Enabled = false;
             _btnStop.Click += (s, e) => { if (_cts != null) _cts.Cancel(); };
-            _btnExport = CreateActionButton("📄  Xuất HTML / PDF", new Size(156, 40), Color.FromArgb(51, 65, 85));
+            _btnExport = CreateActionButton("📄 HTML / PDF", new Size(118, 40), Color.FromArgb(51, 65, 85));
             _btnExport.Click += OnExportClick;
-            btnBar.Controls.AddRange(new Control[] { _btnStart, _btnStop, _btnExport });
+            _btnShare = CreateActionButton("📤 Gửi link KTV", new Size(124, 40), Color.FromArgb(15, 118, 110));
+            _btnShare.Click += OnShareClick;
+            btnBar.Controls.AddRange(new Control[] { _btnStart, _btnStop, _btnExport, _btnShare });
             cfgGrid.Controls.Add(btnBar, 0, 3);
 
             cfgCard.Controls.Add(cfgGrid);
@@ -617,8 +637,8 @@ namespace RamTestPro
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 MinimumSize = size,
-                Padding = new Padding(14, 0, 14, 0),
-                Margin = new Padding(0, 0, 10, 0),
+                Padding = new Padding(10, 0, 10, 0),
+                Margin = new Padding(0, 0, 8, 0),
                 BackColor = bg,
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
@@ -639,8 +659,9 @@ namespace RamTestPro
 
             string nativeTag = NativeMemoryOps.IsNativeAvailable ? "⚡ MOVNTI+CLFLUSH" : "Managed";
             string aweTag = AweMemoryManager.HasLockMemoryPrivilege ? "AWE ON" : "AWE (Restart 1x)";
-            string admTag = _machine.IsAdmin ? "Admin" : "User";
-            _lblStatusBadges.Text = string.Format("{0}  •  {1}  •  {2}", nativeTag, aweTag, admTag);
+            string pwrTag = _machine.IsOnBattery ? ("⚠ PIN " + _machine.BatteryPercent + "% (Cắm sạc!)") : (_machine.IsWinPe ? "WinPE" : "AC • Admin");
+            _lblStatusBadges.Text = string.Format("{0}  •  {1}  •  {2}", nativeTag, aweTag, pwrTag);
+            _lblStatusBadges.ForeColor = _machine.IsOnBattery ? Theme.AccentAmber : Theme.AccentCyan;
 
             _sticks = HardwareInfo.GetSmbiosRamSticks();
             _gridSticks.Rows.Clear();
@@ -754,10 +775,16 @@ namespace RamTestPro
             int passes = sel == 0 ? 0 : (sel == 1 ? 1 : (sel == 2 ? 4 : (sel == 3 ? 8 : 16)));
 
             _cts = new CancellationTokenSource();
+            string caseId = _txtCaseId != null ? _txtCaseId.Text.Trim() : "";
             try
             {
-                // totalMB = 0 instructs engine to dynamically claim MAX 100% free physical RAM!
-                await _engine.RunTestAsync(0, threads, passes, mode, true, _cts.Token);
+                // totalMB = 0 purges Windows Standby Cache & claims MAX 100% free physical RAM!
+                await _engine.RunTestAsync(0, threads, passes, mode, true, _cts.Token, caseId);
+                _lastTestedMB = _engine.LastActualTestedMB;
+                _lblMaxRamInfo.Text = string.Format("⚡ Đã quét {0} MB ({1:0.0}% tổng RAM{2})  •  {3} luồng CPU",
+                    _engine.LastActualTestedMB, _engine.LastCoveragePercent,
+                    _engine.LastReclaimedMB > 0 ? (", thu hồi +" + _engine.LastReclaimedMB + " MB") : "",
+                    threads);
 
                 if (!_cts.IsCancellationRequested)
                 {
@@ -774,11 +801,13 @@ namespace RamTestPro
                     _latencyChart.SetData(lat);
                 }
 
-                _lastWhea = HardwareInfo.CheckWheaErrorsSince(_testStartTime);
+                _lastWhea = _machine.IsWinPe ? new WheaErrorSummary() : HardwareInfo.CheckWheaErrorsSince(_testStartTime);
                 _lblPhase.Text = _cts.IsCancellationRequested ? "Đã dừng" : "Hoàn tất";
                 UpdateVisualDiagnostics(false);
                 var finalDiag = _engine.AnalyzeErrors(_lastWhea, _sticks.Count);
+                FlightRecorder.AppendHistory(caseId, _lastTestedMB, _engine.LastCoveragePercent, finalDiag, _lastWhea);
                 DiagnosticsReporter.ReportRamDiagnosisAsync(finalDiag, _lastWhea, _engine.LastRunUsedAwe);
+                DiagnosticsReporter.FlushOfflineQueueAsync();
             }
             catch (Exception ex)
             {
@@ -891,16 +920,53 @@ namespace RamTestPro
             MessageBox.Show("Đã lưu: " + path, "RamTest Pro", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
+        private async void OnShareClick(object sender, EventArgs e)
+        {
+            _btnShare.Enabled = false;
+            _btnShare.Text = "Đang gửi...";
+            try
+            {
+                var mem = HardwareInfo.GetMemoryStatus();
+                var diag = _engine.AnalyzeErrors(_lastWhea, _sticks.Count);
+                string caseId = _txtCaseId != null ? _txtCaseId.Text.Trim() : "";
+                var res = await DiagnosticsReporter.UploadShareReportAsync(
+                    caseId, _machine, mem, _sticks, diag, _lastWhea,
+                    _engine.PatternResults, _engine.LastBenchmark, _engine.LastLatencyLadder,
+                    _lastTestedMB, _engine.LastCoveragePercent);
+
+                if (!res.Success)
+                {
+                    MessageBox.Show("Không thể tạo link báo cáo: " + res.Error, "RamTest Pro", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                try { Clipboard.SetText(res.Url); } catch { }
+                MessageBox.Show(
+                    string.Format("Đã tạo link báo cáo (đã copy sẵn vào Clipboard):\n\nMã tra cứu: {0}\nLink: {1}\n\nBạn có thể dán trực tiếp link này gửi Zalo cho kỹ thuật viên!", res.Code, res.Url),
+                    "Gửi báo cáo thành công",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+                try { Process.Start(res.Url); } catch { }
+            }
+            finally
+            {
+                _btnShare.Enabled = true;
+                _btnShare.Text = "📤 Gửi link KTV";
+            }
+        }
+
         private void OnExportClick(object sender, EventArgs e)
         {
             var mem = HardwareInfo.GetMemoryStatus();
             var diag = _engine.AnalyzeErrors(_lastWhea, _sticks.Count);
             string dir = AppDomain.CurrentDomain.BaseDirectory;
+            string caseId = _txtCaseId != null ? _txtCaseId.Text.Trim() : "";
             string path = RamTestEngine.ExportHtmlReport(
                 dir, _machine, mem, _sticks, diag, _lastWhea,
                 _engine.Errors, _engine.PatternResults,
                 _engine.LastBenchmark, _engine.LastLatencyLadder,
-                _lastTestedMB, _lastElapsed, _engine.LastAverageSpeedMBps, _engine.LastRunUsedAwe);
+                _lastTestedMB, _lastElapsed, _engine.LastAverageSpeedMBps, _engine.LastRunUsedAwe,
+                caseId, _engine.LastReclaimedMB, _previousRun);
             MessageBox.Show("Đã xuất: " + path, "RamTest Pro", MessageBoxButtons.OK, MessageBoxIcon.Information);
             try { Process.Start(path); } catch { }
         }

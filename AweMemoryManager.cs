@@ -112,6 +112,49 @@ namespace RamTestPro
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool FreeUserPhysicalPages(IntPtr hProcess, ref UIntPtr NumberOfPages, UIntPtr[] PageArray);
 
+        [DllImport("ntdll.dll")]
+        private static extern int NtSetSystemInformation(int SystemInformationClass, ref int SystemInformation, int SystemInformationLength);
+
+        private static bool EnablePrivilegeByName(string privilegeName)
+        {
+            IntPtr token = IntPtr.Zero;
+            try
+            {
+                if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, out token)) return false;
+                LUID luid;
+                if (!LookupPrivilegeValue(null, privilegeName, out luid)) return false;
+                TOKEN_PRIVILEGES tp = new TOKEN_PRIVILEGES { PrivilegeCount = 1, Luid = luid, Attributes = SE_PRIVILEGE_ENABLED };
+                if (!AdjustTokenPrivileges(token, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero)) return false;
+                return Marshal.GetLastWin32Error() == 0;
+            }
+            catch { return false; }
+            finally { if (token != IntPtr.Zero) CloseHandle(token); }
+        }
+
+        /// <summary>
+        /// Flushes Windows Standby Cache and trims idle working sets (Sysinternals RAMMap mechanism)
+        /// so the RAM test can cover significantly more of total physical RAM (typically 80-92%+).
+        /// Returns reclaimed MB.
+        /// </summary>
+        public static long PurgeStandbyAndWorkingSets()
+        {
+            var before = HardwareInfo.GetMemoryStatus().AvailableMB;
+            try
+            {
+                EnablePrivilegeByName("SeProfileSingleProcessPrivilege");
+                EnablePrivilegeByName("SeIncreaseQuotaPrivilege");
+                const int SystemMemoryListInformation = 80;
+                // 2 = MemoryEmptyWorkingSets, 3 = MemoryFlushModifiedList, 4 = MemoryPurgeStandbyList
+                int cmd2 = 2; NtSetSystemInformation(SystemMemoryListInformation, ref cmd2, sizeof(int));
+                int cmd3 = 3; NtSetSystemInformation(SystemMemoryListInformation, ref cmd3, sizeof(int));
+                int cmd4 = 4; NtSetSystemInformation(SystemMemoryListInformation, ref cmd4, sizeof(int));
+                System.Threading.Thread.Sleep(250);
+            }
+            catch { }
+            var after = HardwareInfo.GetMemoryStatus().AvailableMB;
+            return (long)after - (long)before;
+        }
+
         public static bool HasLockMemoryPrivilege { get; private set; }
 
         public static bool TryEnableLockMemoryPrivilege()

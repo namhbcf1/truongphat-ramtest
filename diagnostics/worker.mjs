@@ -9,6 +9,7 @@ export default {
     await env.DB.batch([
       env.DB.prepare('DELETE FROM events WHERE at <= unixepoch() - 2592000'),
       env.DB.prepare('DELETE FROM issues WHERE changed <= unixepoch() - 2592000'),
+      env.DB.prepare('DELETE FROM reports WHERE created_at <= unixepoch() - 7776000'),
     ]);
   },
 };

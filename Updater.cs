@@ -2,6 +2,8 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
@@ -12,12 +14,12 @@ namespace RamTestPro
         public string TagName;
         public string Version;
         public string DownloadUrl;
+        public string Sha256Url;
         public string HtmlUrl;
     }
 
     /// <summary>
-    /// Automatic self-updater via GitHub Releases (namhbcf1/truongphat-ramtest).
-    /// Downloads new RamTestPro.exe and swaps it safely via a self-deleting CMD helper after exit.
+    /// SHA-256 verified self-updater via GitHub Releases (namhbcf1/truongphat-ramtest).
     /// Disable with RAMTESTPRO_NO_AUTOUPDATE=1.
     /// </summary>
     public static class Updater
@@ -68,6 +70,7 @@ namespace RamTestPro
                         if (!IsNewer(cleanVer, CurrentVersion)) return null;
 
                         var dlM = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+\\.exe)\"", RegexOptions.IgnoreCase);
+                        var shaM = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+SHA256SUMS\\.txt)\"", RegexOptions.IgnoreCase);
                         var htmlM = Regex.Match(json, "\"html_url\"\\s*:\\s*\"(https://github\\.com/[^\"]+/releases/tag/[^\"]+)\"");
                         if (!dlM.Success) return null;
 
@@ -76,6 +79,7 @@ namespace RamTestPro
                             TagName = tag,
                             Version = cleanVer,
                             DownloadUrl = dlM.Groups[1].Value,
+                            Sha256Url = shaM.Success ? shaM.Groups[1].Value : null,
                             HtmlUrl = htmlM.Success ? htmlM.Groups[1].Value : ("https://github.com/" + Repo + "/releases/latest")
                         };
                     }
@@ -83,7 +87,6 @@ namespace RamTestPro
                 catch (WebException wex)
                 {
                     var r = wex.Response as HttpWebResponse;
-                    // 404 is normal before first release is published; only report unexpected errors
                     if (r == null || (int)r.StatusCode != 404)
                         DiagnosticsReporter.ReportAsync("update_check", "Check failed: " + wex.Message);
                     return null;
@@ -98,13 +101,20 @@ namespace RamTestPro
 
         public static bool IsNewer(string remoteVer, string localVer)
         {
-            try
-            {
-                Version r = new Version(remoteVer);
-                Version l = new Version(localVer);
-                return r > l;
-            }
+            try { return new Version(remoteVer) > new Version(localVer); }
             catch { return false; }
+        }
+
+        private static string ComputeSha256(string filePath)
+        {
+            using (var sha = SHA256.Create())
+            using (var fs = File.OpenRead(filePath))
+            {
+                byte[] hash = sha.ComputeHash(fs);
+                var sb = new StringBuilder(64);
+                for (int i = 0; i < hash.Length; i++) sb.Append(hash[i].ToString("x2"));
+                return sb.ToString();
+            }
         }
 
         public static async Task<string> DownloadAndApplyUpdateAsync(GitHubReleaseInfo release)
@@ -121,12 +131,32 @@ namespace RamTestPro
                     {
                         wc.Headers.Add("User-Agent", "RamTestPro/" + CurrentVersion);
                         wc.DownloadFile(release.DownloadUrl, newExe);
-                    }
 
-                    if (!File.Exists(newExe) || new FileInfo(newExe).Length < 30000)
-                    {
-                        DiagnosticsReporter.ReportAsync("update_download", "Downloaded exe too small or missing");
-                        return "File tải về không hợp lệ.";
+                        if (!File.Exists(newExe) || new FileInfo(newExe).Length < 30000)
+                        {
+                            DiagnosticsReporter.ReportAsync("update_download", "Downloaded exe too small");
+                            return "File tải về không hợp lệ.";
+                        }
+
+                        // Verify SHA-256 against SHA256SUMS.txt if published in release
+                        if (!string.IsNullOrEmpty(release.Sha256Url))
+                        {
+                            wc.Headers.Clear();
+                            wc.Headers.Add("User-Agent", "RamTestPro/" + CurrentVersion);
+                            string sumsTxt = wc.DownloadString(release.Sha256Url);
+                            var m = Regex.Match(sumsTxt ?? "", @"([a-fA-F0-9]{64})");
+                            if (m.Success)
+                            {
+                                string expected = m.Groups[1].Value.ToLowerInvariant();
+                                string actual = ComputeSha256(newExe);
+                                if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    File.Delete(newExe);
+                                    DiagnosticsReporter.ReportAsync("update_download", "SHA256 mismatch on update");
+                                    return "Lỗi xác minh toàn vẹn SHA-256! Đã hủy cập nhật để đảm bảo an toàn.";
+                                }
+                            }
+                        }
                     }
 
                     string currentExe = Process.GetCurrentProcess().MainModule.FileName;
@@ -154,7 +184,7 @@ namespace RamTestPro
                         WindowStyle = ProcessWindowStyle.Hidden,
                         CreateNoWindow = true
                     });
-                    return null; // success -> caller exits app
+                    return null;
                 }
                 catch (Exception ex)
                 {

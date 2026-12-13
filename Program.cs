@@ -31,12 +31,33 @@ namespace RamTestPro
             {
                 if (args[0] == "--cli-smoke-test") return RunCliSmokeTest();
                 if (args[0] == "--test-report") return RunCloudflareTestReport();
+                if (args[0] == "--test-share") return RunCloudflareShareTest();
             }
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new MainForm());
             return 0;
+        }
+
+        private static int RunCloudflareShareTest()
+        {
+            var machine = HardwareInfo.GetMachineInfo();
+            var mem = HardwareInfo.GetMemoryStatus();
+            var sticks = HardwareInfo.GetSmbiosRamSticks();
+            long reclaimed = AweMemoryManager.PurgeStandbyAndWorkingSets();
+            var memAfter = HardwareInfo.GetMemoryStatus();
+            Console.WriteLine("Standby Purge Test: Before={0} MB -> After={1} MB (Reclaimed: {2:+#;-#;0} MB / Total {3:0.##} GB)",
+                mem.AvailableMB, memAfter.AvailableMB, reclaimed, memAfter.TotalGB);
+
+            var engine = new RamTestEngine();
+            var diag = engine.AnalyzeErrors(new WheaErrorSummary(), sticks.Count);
+            var res = DiagnosticsReporter.UploadShareReportAsync(
+                "SMOKE-V110", machine, memAfter, sticks, diag, new WheaErrorSummary(),
+                engine.PatternResults, new BenchmarkResult { WriteGBps = 34.0, ReadGBps = 18.0, CopyGBps = 20.5 },
+                null, memAfter.AvailableMB, (memAfter.AvailableMB * 100.0) / (memAfter.TotalPhysicalBytes / (1024.0 * 1024.0))).GetAwaiter().GetResult();
+            Console.WriteLine("Share Report API: {0} | Code={1} | Url={2} | Err={3}", res.Success ? "PASS" : "FAIL", res.Code, res.Url, res.Error);
+            return res.Success ? 0 : 1;
         }
 
         private static int RunCloudflareTestReport()

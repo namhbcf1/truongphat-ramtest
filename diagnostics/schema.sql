@@ -29,3 +29,23 @@ CREATE TABLE IF NOT EXISTS issues (
   changed INTEGER DEFAULT (unixepoch()),
   PRIMARY KEY(code, line, version)
 );
+
+CREATE TABLE IF NOT EXISTS reports (
+  share_code TEXT PRIMARY KEY,
+  case_id TEXT NOT NULL DEFAULT '',
+  version TEXT NOT NULL,
+  model TEXT NOT NULL,
+  cpu TEXT NOT NULL DEFAULT '',
+  os TEXT NOT NULL DEFAULT '',
+  total_gb REAL NOT NULL DEFAULT 0,
+  tested_mb INTEGER NOT NULL DEFAULT 0,
+  coverage_pct REAL NOT NULL DEFAULT 0,
+  health_score INTEGER NOT NULL DEFAULT 100,
+  total_errors INTEGER NOT NULL DEFAULT 0,
+  whea_errors INTEGER NOT NULL DEFAULT 0,
+  classification TEXT NOT NULL DEFAULT '',
+  verdict TEXT NOT NULL DEFAULT '',
+  payload_json TEXT NOT NULL,
+  created_at INTEGER DEFAULT (unixepoch())
+);
+CREATE INDEX IF NOT EXISTS idx_reports_created ON reports(created_at);

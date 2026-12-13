@@ -136,6 +136,9 @@ namespace RamTestPro
         public IReadOnlyList<PatternRunResult> PatternResults { get { return _patternResults.ToArray(); } }
         public bool LastRunUsedAwe { get; private set; }
         public double LastAverageSpeedMBps { get; private set; }
+        public long LastReclaimedMB { get; private set; }
+        public ulong LastActualTestedMB { get; private set; }
+        public double LastCoveragePercent { get; private set; }
         public BenchmarkResult LastBenchmark { get; set; }
         public List<LatencyPoint> LastLatencyLadder { get; set; }
 
@@ -209,7 +212,7 @@ namespace RamTestPro
             }
         }
 
-        public async Task<bool> RunTestAsync(ulong totalMB, int threadCount, int totalPasses, TestMode mode, bool preferAwe, CancellationToken ct)
+        public async Task<bool> RunTestAsync(ulong totalMB, int threadCount, int totalPasses, TestMode mode, bool preferAwe, CancellationToken ct, string caseId = "")
         {
             RamErrorRecord dummy;
             while (_errors.TryDequeue(out dummy)) { }
@@ -218,18 +221,29 @@ namespace RamTestPro
             Interlocked.Exchange(ref _totalErrors, 0);
             Interlocked.Exchange(ref _bytesProcessed, 0);
             LastAverageSpeedMBps = 0;
+            LastReclaimedMB = 0;
+            LastActualTestedMB = 0;
+            LastCoveragePercent = 0;
 
             if (threadCount < 1) threadCount = 1;
             bool isUnlimited = (mode == TestMode.Extreme || totalPasses <= 0);
 
-            // Smart 100% MAX RAM Allocator: when totalMB == 0 (MAX 100%) or exceeds free RAM,
-            // dynamically claim maximum free physical RAM while leaving a minimal 384 MB OS breathing floor.
+            // Smart MAX 100% RAM Allocator: purge Windows Standby List & Idle Working Sets first!
+            if (totalMB == 0)
+            {
+                Log("[MAX 100%] Đang giải phóng Standby Cache & Working Set của Windows để lấy tối đa RAM...");
+                LastReclaimedMB = AweMemoryManager.PurgeStandbyAndWorkingSets();
+                if (LastReclaimedMB > 0)
+                    Log(string.Format("[MAX 100%] Đã thu hồi thêm +{0} MB RAM vật lý từ Windows Standby/WorkingSet!", LastReclaimedMB));
+            }
+
             var memStatus = HardwareInfo.GetMemoryStatus();
-            ulong maxClaimableMB = memStatus.AvailableMB > 384 ? memStatus.AvailableMB - 384 : Math.Max(64UL, memStatus.AvailableMB / 2);
+            ulong totalPhysMB = memStatus.TotalPhysicalBytes / (1024UL * 1024UL);
+            ulong maxClaimableMB = memStatus.AvailableMB > 192 ? memStatus.AvailableMB - 192 : Math.Max(64UL, memStatus.AvailableMB / 2);
             if (totalMB == 0 || totalMB >= maxClaimableMB)
             {
                 totalMB = maxClaimableMB;
-                Log(string.Format("[MAX 100%] Tự động lấy tối đa RAM khả dụng: {0} MB (tổng trống {1} MB, chừa 384 MB cho Windows).", totalMB, memStatus.AvailableMB));
+                Log(string.Format("[MAX 100%] Cấp phát tối đa: {0} MB / {1} MB tổng RAM (trống {2} MB, chừa 192 MB cho Windows).", totalMB, totalPhysMB, memStatus.AvailableMB));
             }
 
             var patterns = GetPatternsForMode(mode);
@@ -247,13 +261,12 @@ namespace RamTestPro
                 {
                     var blk = AweMemoryManager.AllocateBestAvailable(chunkBytes, preferAwe);
                     if (blk == null && chunkBytes > 32UL * 1024UL * 1024UL)
-                    {
-                        // Progressive fallback: grab half-chunk if contiguous block didn't fit
                         blk = AweMemoryManager.AllocateBestAvailable((chunkBytes / 2UL) & ~4095UL, preferAwe);
-                    }
+                    if (blk == null && chunkBytes > 64UL * 1024UL * 1024UL)
+                        blk = AweMemoryManager.AllocateBestAvailable((chunkBytes / 4UL) & ~4095UL, preferAwe);
                     if (blk == null)
                     {
-                        Log(string.Format("Đã đạt trần RAM khả dụng ở luồng #{0}. Chạy tối đa với {1} luồng.", i + 1, blocks.Count));
+                        Log(string.Format("Đã đạt trần RAM vật lý ở luồng #{0}. Chạy tối đa với {1} luồng.", i + 1, blocks.Count));
                         break;
                     }
                     if (blk.IsAwePhysical) aweBlocks++;
@@ -263,6 +276,7 @@ namespace RamTestPro
                 if (blocks.Count == 0)
                 {
                     Log("Lỗi: Không thể cấp phát bộ nhớ để test.");
+                    DiagnosticsReporter.ReportAsync("alloc_error", "Failed to allocate any RAM block");
                     return false;
                 }
 
@@ -270,10 +284,14 @@ namespace RamTestPro
                 ulong actualBytes = 0;
                 foreach (var b in blocks) actualBytes += b.ByteLength;
                 ulong actualMB = actualBytes / (1024UL * 1024UL);
-                Log(string.Format("Đã khóa tối đa {0} MB ({1} luồng) • {2} • Chế độ: {3}.",
-                    actualMB, blocks.Count,
-                    LastRunUsedAwe ? "AWE Physical RAM (PFN thật)" : "VirtualAlloc x64",
-                    isUnlimited ? "KHÔNG GIỚI HẠN (∞)" : (totalPasses + " vòng")));
+                LastActualTestedMB = actualMB;
+                LastCoveragePercent = totalPhysMB > 0 ? Math.Min(100.0, (actualMB * 100.0) / totalPhysMB) : 0;
+
+                Log(string.Format("Đã khóa tối đa {0} MB ({1:0.0}% của {2} MB tổng RAM, {3} luồng) • {4}.",
+                    actualMB, LastCoveragePercent, totalPhysMB, blocks.Count,
+                    LastRunUsedAwe ? "AWE Physical RAM (PFN thật)" : "VirtualAlloc x64"));
+
+                FlightRecorder.MarkRunStart(caseId, actualMB, 1, patterns[0]);
 
                 Stopwatch sw = Stopwatch.StartNew();
                 int pass = 0;
@@ -292,6 +310,7 @@ namespace RamTestPro
 
                         string currentPattern = pattern;
                         int currentPass = pass;
+                        FlightRecorder.UpdateRunState(caseId, actualMB, currentPass, currentPattern, Interlocked.Read(ref _totalErrors));
                         long errorsBefore = Interlocked.Read(ref _totalErrors);
                         Stopwatch patSw = Stopwatch.StartNew();
 
@@ -384,6 +403,7 @@ namespace RamTestPro
             }
             finally
             {
+                FlightRecorder.MarkCleanExit();
                 foreach (var blk in blocks) blk.Dispose();
             }
         }
@@ -977,14 +997,20 @@ namespace RamTestPro
             ulong testedMB,
             TimeSpan elapsed,
             double avgSpeedMBps,
-            bool usedAwe)
+            bool usedAwe,
+            string caseId = "",
+            long reclaimedMB = 0,
+            TestHistoryEntry previousRun = null)
         {
-            string fileName = string.Format("BaoCao_RAM_{0:yyyyMMdd_HHmmss}.html", DateTime.Now);
+            string safeCase = string.IsNullOrWhiteSpace(caseId) ? "" : ("_" + System.Text.RegularExpressions.Regex.Replace(caseId.Trim(), @"[^a-zA-Z0-9_-]", ""));
+            string fileName = string.Format("BaoCao_RAM{0}_{1:yyyyMMdd_HHmmss}.html", safeCase, DateTime.Now);
             string fullPath = Path.Combine(folder, fileName);
+            double totalMB = mem.TotalPhysicalBytes / (1024.0 * 1024.0);
+            double covPct = totalMB > 0 ? Math.Min(100.0, (testedMB * 100.0) / totalMB) : 0;
 
             var sb = new StringBuilder();
             sb.AppendLine("<!DOCTYPE html><html lang='vi'><head><meta charset='utf-8'>");
-            sb.AppendLine("<title>Báo cáo chẩn đoán RAM toàn diện — RamTest Pro v4.0</title>");
+            sb.AppendLine(string.Format("<title>Báo cáo chẩn đoán RAM — RamTest Pro v{0}</title>", Updater.CurrentVersion));
             sb.AppendLine("<style>");
             sb.AppendLine("body{font-family:Segoe UI,Arial,sans-serif;background:#0b1120;color:#e2e8f0;margin:24px;line-height:1.5}");
             sb.AppendLine(".card{background:#172136;border-radius:12px;padding:18px;margin-bottom:16px;border:1px solid #2a3958}");
@@ -1000,8 +1026,9 @@ namespace RamTestPro
             sb.AppendLine("</style></head><body>");
 
             sb.AppendLine("<button class='btn' onclick='window.print()'>In / Lưu PDF</button>");
-            sb.AppendLine("<h1>Báo cáo chẩn đoán RAM toàn diện — RamTest Pro v4.0</h1>");
-            sb.AppendLine(string.Format("<p>Ngày xuất: <b>{0:dd/MM/yyyy HH:mm:ss}</b> • Máy: <b>{1}</b> • CPU: <b>{2}</b> ({3} luồng) • OS: <b>{4}</b></p>",
+            sb.AppendLine(string.Format("<h1>Báo cáo chẩn đoán RAM toàn diện — RamTest Pro v{0}</h1>", Updater.CurrentVersion));
+            sb.AppendLine(string.Format("<p>{0}Ngày xuất: <b>{1:dd/MM/yyyy HH:mm:ss}</b> • Máy: <b>{2}</b> • CPU: <b>{3}</b> ({4} luồng) • OS: <b>{5}</b></p>",
+                string.IsNullOrWhiteSpace(caseId) ? "" : ("Mã ca: <b>" + System.Net.WebUtility.HtmlEncode(caseId) + "</b> • "),
                 DateTime.Now,
                 System.Net.WebUtility.HtmlEncode(machine != null ? machine.MachineName : Environment.MachineName),
                 System.Net.WebUtility.HtmlEncode(machine != null ? machine.CpuName : ""),
@@ -1011,7 +1038,8 @@ namespace RamTestPro
             // KPI Row
             sb.AppendLine("<div class='grid'>");
             sb.AppendLine(string.Format("<div class='kpi'><small>Điểm sức khỏe RAM</small><b style='color:{0}'>{1} / 100</b></div>", diag.HealthScore >= 90 ? "#34d399" : (diag.HealthScore >= 60 ? "#fbbf24" : "#f87171"), diag.HealthScore));
-            sb.AppendLine(string.Format("<div class='kpi'><small>Dung lượng đã test</small><b>{0} MB</b><small>Tổng {1:0.##} GB • Trống {2:0.##} GB</small></div>", testedMB, mem.TotalGB, mem.AvailableGB));
+            sb.AppendLine(string.Format("<div class='kpi'><small>Độ phủ RAM vật lý</small><b>{0} MB ({1:0.0}%)</b><small>Tổng {2:0.##} GB{3}</small></div>",
+                testedMB, covPct, mem.TotalGB, reclaimedMB > 0 ? (" • Thu hồi Standby +" + reclaimedMB + " MB") : ""));
             sb.AppendLine(string.Format("<div class='kpi'><small>Tốc độ trung bình / Thời gian</small><b>{0:0.0} MB/s</b><small>Thời lượng: {1:hh\\:mm\\:ss}</small></div>", avgSpeedMBps, elapsed));
             sb.AppendLine(string.Format("<div class='kpi'><small>Tổng lỗi / WHEA-ECC</small><b style='color:{0}'>{1} / {2}</b><small>{3} • {4}</small></div>",
                 (diag.TotalErrors == 0 && (whea == null || whea.TotalEvents == 0)) ? "#34d399" : "#f87171",
@@ -1019,6 +1047,17 @@ namespace RamTestPro
                 NativeMemoryOps.IsNativeAvailable ? "MOVNTI+CLFLUSH" : "Managed",
                 usedAwe ? "AWE Physical" : "VirtualAlloc"));
             sb.AppendLine("</div>");
+
+            if (previousRun != null)
+            {
+                sb.AppendLine("<div class='card'><h2>Đối chiếu với lần kiểm tra trước (Trước vs Sau)</h2>");
+                sb.AppendLine(string.Format("<p><b>Lần trước ({0}):</b> {1} MB ({2:0.0}%) • Lỗi: <span class='{3}'>{4}</span> (WHEA: {5}) • Điểm: <b>{6}/100</b>{7}</p>",
+                    System.Net.WebUtility.HtmlEncode(previousRun.Timestamp), previousRun.TestedMB, previousRun.CoveragePct,
+                    previousRun.TotalErrors == 0 ? "ok" : "err", previousRun.TotalErrors, previousRun.WheaErrors, previousRun.HealthScore,
+                    string.IsNullOrEmpty(previousRun.Lanes) ? "" : (" • Chip lỗi cũ: <b>" + System.Net.WebUtility.HtmlEncode(previousRun.Lanes) + "</b>")));
+                sb.AppendLine(string.Format("<p><b>Lần này:</b> {0} MB ({1:0.0}%) • Lỗi: <span class='{2}'>{3}</span> (WHEA: {4}) • Điểm: <b>{5}/100</b></p></div>",
+                    testedMB, covPct, diag.TotalErrors == 0 ? "ok" : "err", diag.TotalErrors, whea != null ? whea.TotalEvents : 0, diag.HealthScore));
+            }
 
             // 1. Verdict & Diagnosis
             sb.AppendLine("<div class='card'><h2>1. Kết luận, Phân loại lỗi & Khuyến nghị</h2>");

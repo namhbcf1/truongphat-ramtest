@@ -22,9 +22,11 @@ namespace RamTestPro
         private TestHistoryEntry _previousRun;
         private ShareReportResult _lastCloudReport;
         private bool _lastRunStopped;
+        private SpdDecodeResult _currentSpdDump;
 
         private readonly List<Button> _navButtons = new List<Button>();
         private readonly List<Panel> _pages = new List<Panel>();
+        private int _activePageIndex = 0;
         private Panel _contentHost;
 
         private Label _lblMemSummary;
@@ -52,7 +54,15 @@ namespace RamTestPro
         private ComboBox _cmbLayout;
         private TextBox _txtDiagSummary;
 
-        // Page 2: Thermal Probe
+        // Page 2: SPD / Firmware Lab
+        private DataGridView _gridSpdInfo;
+        private TextBox _txtSpdHex;
+        private TextBox _txtSpdAlert;
+        private Label _lblSpdFileTitle;
+        private Button _btnSpdFixCrc;
+        private Button _btnSpdSyncPcb;
+
+        // Page 3: Thermal Probe
         private Button _btnProbeStart;
         private Button _btnProbeStop;
         private CheckBox _chkGeiger;
@@ -86,8 +96,8 @@ namespace RamTestPro
         public MainForm()
         {
             Text = "RamTest Pro v" + Updater.CurrentVersion + " — TRUONGPHAT";
-            Size = new Size(1200, 760);
-            MinimumSize = new Size(1024, 660);
+            Size = new Size(1240, 780);
+            MinimumSize = new Size(1060, 680);
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleMode = AutoScaleMode.Dpi;
             BackColor = Theme.BgDark;
@@ -164,7 +174,12 @@ namespace RamTestPro
         private void BuildLayout()
         {
             // Left Sidebar
-            var sidebar = new Panel { Dock = DockStyle.Left, Width = 216, BackColor = Theme.SidebarBg, Padding = new Padding(12, 16, 12, 14) };
+            var sidebar = new Panel { Dock = DockStyle.Left, Width = 222, BackColor = Theme.SidebarBg, Padding = new Padding(12, 16, 12, 14) };
+            sidebar.Paint += (s, e) =>
+            {
+                using (var pen = new Pen(Theme.CardBorder, 1f))
+                    e.Graphics.DrawLine(pen, sidebar.Width - 1, 0, sidebar.Width - 1, sidebar.Height);
+            };
 
             var brandPanel = new Panel { Dock = DockStyle.Top, Height = 58 };
             var lblBrand = new Label { Text = "RAMTEST PRO", Font = new Font("Segoe UI", 14f, FontStyle.Bold), ForeColor = Theme.AccentCyan, Dock = DockStyle.Top, Height = 28 };
@@ -172,12 +187,13 @@ namespace RamTestPro
             brandPanel.Controls.Add(lblVer);
             brandPanel.Controls.Add(lblBrand);
 
-            var navFlow = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, RowCount = 7, AutoSize = true, Padding = new Padding(0, 8, 0, 0) };
+            var navFlow = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, RowCount = 8, AutoSize = true, Padding = new Padding(0, 8, 0, 0) };
             navFlow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
 
             string[] navNames = {
                 "  ⚡  Tổng quan",
                 "  🧩  Sơ đồ RAM",
+                "  🧬  SPD / FW Lab",
                 "  🔥  Dò mặt lỗi",
                 "  📊  Hiệu năng",
                 "  🛡️  Cứu Onboard",
@@ -188,30 +204,57 @@ namespace RamTestPro
             for (int i = 0; i < navNames.Length; i++)
             {
                 int idx = i;
-                navFlow.RowStyles.Add(new RowStyle(SizeType.Absolute, 44f));
+                navFlow.RowStyles.Add(new RowStyle(SizeType.Absolute, 42f));
                 var btn = new Button
                 {
                     Text = navNames[i],
                     Dock = DockStyle.Fill,
-                    Margin = new Padding(0, 3, 0, 3),
+                    Margin = new Padding(0, 2, 0, 2),
                     FlatStyle = FlatStyle.Flat,
                     TextAlign = ContentAlignment.MiddleLeft,
-                    Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                    Font = new Font("Segoe UI", 9.4f, FontStyle.Bold),
                     ForeColor = Theme.TextMuted,
                     BackColor = Theme.SidebarBg,
                     Cursor = Cursors.Hand
                 };
                 btn.FlatAppearance.BorderSize = 0;
+                btn.Paint += (s, e) =>
+                {
+                    if (_activePageIndex == idx)
+                    {
+                        using (var br = new SolidBrush(Theme.AccentCyan))
+                            e.Graphics.FillRectangle(br, 0, 6, 3, btn.Height - 12);
+                    }
+                };
                 btn.Click += (s, e) => ShowPage(idx);
                 navFlow.Controls.Add(btn, 0, i);
                 _navButtons.Add(btn);
             }
 
+            var footerPanel = new TableLayoutPanel { Dock = DockStyle.Bottom, ColumnCount = 1, RowCount = 2, Height = 82 };
+            footerPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            footerPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 40f));
+            footerPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 40f));
+
+            var btnWebHub = new Button
+            {
+                Text = "🌐 Mở Web Hub",
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0, 2, 0, 2),
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 8.8f, FontStyle.Bold),
+                ForeColor = Theme.AccentCyan,
+                BackColor = Color.FromArgb(16, 36, 58),
+                Cursor = Cursors.Hand
+            };
+            btnWebHub.FlatAppearance.BorderColor = Color.FromArgb(30, 80, 120);
+            btnWebHub.Click += (s, e) => { try { Process.Start(new ProcessStartInfo(DiagnosticsReporter.DashboardUrl) { UseShellExecute = true }); } catch { } };
+
             var btnUpdate = new Button
             {
                 Text = "↻ Kiểm tra cập nhật",
-                Dock = DockStyle.Bottom,
-                Height = 36,
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0, 2, 0, 2),
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.8f, FontStyle.Bold),
                 ForeColor = Theme.TextMuted,
@@ -221,15 +264,23 @@ namespace RamTestPro
             btnUpdate.FlatAppearance.BorderColor = Theme.CardBorder;
             btnUpdate.Click += (s, e) => CheckUpdatesInBackground(true);
 
+            footerPanel.Controls.Add(btnWebHub, 0, 0);
+            footerPanel.Controls.Add(btnUpdate, 0, 1);
+
             sidebar.Controls.Add(navFlow);
             sidebar.Controls.Add(brandPanel);
-            sidebar.Controls.Add(btnUpdate);
+            sidebar.Controls.Add(footerPanel);
 
             // Top Header (2-column responsive TableLayoutPanel — zero overlap!)
             var header = new TableLayoutPanel { Dock = DockStyle.Top, Height = 52, BackColor = Theme.SidebarBg, ColumnCount = 2, RowCount = 1, Padding = new Padding(16, 0, 16, 0) };
-            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52f));
-            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48f));
-            _lblMemSummary = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Theme.TextPrimary, Font = new Font("Segoe UI", 9.8f, FontStyle.Bold), AutoEllipsis = true };
+            header.Paint += (s, e) =>
+            {
+                using (var pen = new Pen(Theme.CardBorder, 1f))
+                    e.Graphics.DrawLine(pen, 0, header.Height - 1, header.Width, header.Height - 1);
+            };
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 38f));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 62f));
+            _lblMemSummary = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Theme.TextPrimary, Font = new Font("Segoe UI", 9.6f, FontStyle.Bold), AutoEllipsis = true };
             _lblStatusBadges = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleRight, ForeColor = Theme.AccentCyan, Font = new Font("Segoe UI", 8.8f, FontStyle.Bold), AutoEllipsis = true };
             header.Controls.Add(_lblMemSummary, 0, 0);
             header.Controls.Add(_lblStatusBadges, 1, 0);
@@ -238,6 +289,7 @@ namespace RamTestPro
 
             _pages.Add(BuildDashboardPage());
             _pages.Add(BuildPcbPage());
+            _pages.Add(BuildSpdLabPage());
             _pages.Add(BuildThermalProbePage());
             _pages.Add(BuildLatencyBenchmarkPage());
             _pages.Add(BuildOnboardRescuePage());
@@ -258,25 +310,27 @@ namespace RamTestPro
 
         private void ShowPage(int index)
         {
+            _activePageIndex = index;
             for (int i = 0; i < _pages.Count; i++)
             {
                 _pages[i].Visible = (i == index);
-                _navButtons[i].BackColor = (i == index) ? Color.FromArgb(30, 58, 138) : Theme.SidebarBg;
+                _navButtons[i].BackColor = (i == index) ? Color.FromArgb(26, 46, 86) : Theme.SidebarBg;
                 _navButtons[i].ForeColor = (i == index) ? Theme.TextPrimary : Theme.TextMuted;
+                _navButtons[i].Invalidate();
             }
-            if (index == 4) RefreshBadMemoryView();
+            if (index == 5) RefreshBadMemoryView();
         }
 
         private Panel BuildDashboardPage()
         {
             var root = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.BgDark, ColumnCount = 1, RowCount = 3 };
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 100f));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 252f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 108f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 250f));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
             // Row 0: 4 KPI Stat Cards
-            var statRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, Margin = new Padding(0, 0, 0, 10), Padding = new Padding(0, 0, 0, 2) };
+            var statRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, Margin = new Padding(0, 0, 0, 8), Padding = new Padding(0) };
             for (int i = 0; i < 4; i++) statRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
             statRow.Controls.Add(CreateStatCard("TỐC ĐỘ", "0 MB/s", Theme.AccentCyan, out _lblStatSpeed), 0, 0);
             statRow.Controls.Add(CreateStatCard("THỜI GIAN", "00:00:00", Theme.AccentBlue, out _lblStatTime), 1, 0);
@@ -430,6 +484,250 @@ namespace RamTestPro
             root.Controls.Add(diagCard, 0, 3);
 
             return root;
+        }
+
+        private Panel BuildSpdLabPage()
+        {
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.BgDark, ColumnCount = 1, RowCount = 3 };
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 60f));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 62f));
+
+            // Row 0: SPD Lab Actions
+            var topCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10), Padding = new Padding(10, 8, 10, 8), AccentBarColor = Theme.AccentCyan };
+            var fTop = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
+            var btnOpen = CreateActionButton("📂 Mở .bin/.thp", new Size(128, 34), Theme.AccentBlue);
+            btnOpen.Click += OnSpdOpenClick;
+            var btnDiff = CreateActionButton("🔍 So sánh 2 file", new Size(128, 34), Color.FromArgb(51, 65, 85));
+            btnDiff.Click += OnSpdDiffClick;
+            _btnSpdFixCrc = CreateActionButton("🛠 Sửa CRC-16", new Size(118, 34), Color.FromArgb(30, 41, 59));
+            _btnSpdFixCrc.Enabled = false;
+            _btnSpdFixCrc.Click += OnSpdFixCrcClick;
+            _btnSpdSyncPcb = CreateActionButton("🧩 Đồng bộ PCB", new Size(124, 34), Color.FromArgb(30, 41, 59));
+            _btnSpdSyncPcb.Enabled = false;
+            _btnSpdSyncPcb.Click += OnSpdSyncPcbClick;
+            var btnDemo = CreateActionButton("🧪 Mẫu DDR4 lỗi", new Size(134, 34), Color.FromArgb(146, 64, 14));
+            btnDemo.Click += OnSpdSampleClick;
+            fTop.Controls.AddRange(new Control[] { btnOpen, btnDiff, _btnSpdFixCrc, _btnSpdSyncPcb, btnDemo });
+            topCard.Controls.Add(fTop);
+            root.Controls.Add(topCard, 0, 0);
+
+            // Row 1: Balanced 2-Column Split (Left = Decoded JEDEC Table + Alerts, Right = Hex/Diff Inspector)
+            var mid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 0, 0, 10) };
+            mid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52f));
+            mid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48f));
+
+            var leftCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 8, 0) };
+            var leftGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
+            leftGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            leftGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 26f));
+            leftGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 72f));
+            leftGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 28f));
+
+            _lblSpdFileTitle = new Label
+            {
+                Text = "Giải mã JEDEC SPD (DDR3 / DDR4 / DDR5)",
+                Dock = DockStyle.Fill,
+                ForeColor = Theme.AccentCyan,
+                Font = new Font("Segoe UI", 9.6f, FontStyle.Bold),
+                AutoEllipsis = true
+            };
+            _gridSpdInfo = new DataGridView();
+            StyleDarkGrid(_gridSpdInfo);
+            _gridSpdInfo.Columns.Add("Field", "Thông số JEDEC");
+            _gridSpdInfo.Columns.Add("Value", "Giá trị giải mã");
+            _gridSpdInfo.Columns[0].FillWeight = 30f;
+            _gridSpdInfo.Columns[1].FillWeight = 70f;
+
+            _txtSpdAlert = new TextBox
+            {
+                Dock = DockStyle.Fill,
+                Multiline = true,
+                ReadOnly = true,
+                ScrollBars = ScrollBars.Vertical,
+                BackColor = Theme.SidebarBg,
+                ForeColor = Theme.AccentGreen,
+                Font = new Font("Segoe UI", 9f),
+                BorderStyle = BorderStyle.FixedSingle,
+                Margin = new Padding(0, 8, 0, 0),
+                Text = "Sẵn sàng kiểm tra CRC-16, Timing Linter (tRC ≥ tRAS + tRP) và Hãng Die Chip (JEP106).\r\nMở file dump từ SPD-Reader-Writer / RT809H / CH341A / Thaiphoon Burner để phân tích."
+            };
+
+            leftGrid.Controls.Add(_lblSpdFileTitle, 0, 0);
+            leftGrid.Controls.Add(_gridSpdInfo, 0, 1);
+            leftGrid.Controls.Add(_txtSpdAlert, 0, 2);
+            leftCard.Controls.Add(leftGrid);
+            mid.Controls.Add(leftCard, 0, 0);
+
+            var rightCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(4, 0, 0, 0) };
+            var lblHex = new Label { Text = "Hex Inspector / So sánh Byte Diff", Font = new Font("Segoe UI", 9.6f, FontStyle.Bold), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 26 };
+            _txtSpdHex = new TextBox
+            {
+                Dock = DockStyle.Fill,
+                Multiline = true,
+                ReadOnly = true,
+                WordWrap = false,
+                ScrollBars = ScrollBars.Both,
+                BackColor = Theme.SidebarBg,
+                ForeColor = Color.FromArgb(186, 230, 253),
+                Font = new Font("Consolas", 8.8f),
+                BorderStyle = BorderStyle.None,
+                Text = "Chưa nạp file SPD nào.\r\n\r\nQuy trình sửa chữa chuẩn:\r\n1. Đọc file .bin bằng mạch nạp ngoài\r\n   (SPD-Reader-Writer / RT809H / CH341A).\r\n2. Mở vào đây kiểm tra CRC-16, Die, Timing.\r\n3. Bấm 'So sánh 2 file' (Sống vs Lỗi) để\r\n   xem chính xác từng byte bị hỏng.\r\n4. Kết quả tự gắn vào HTML & Web /r/CODE."
+            };
+            rightCard.Controls.Add(_txtSpdHex);
+            rightCard.Controls.Add(lblHex);
+            mid.Controls.Add(rightCard, 1, 0);
+            root.Controls.Add(mid, 0, 1);
+
+            // Row 2: Open-Source & Pro External Tool Bridge
+            var bridgeCard = new RoundedCard { Dock = DockStyle.Fill, Padding = new Padding(12, 8, 12, 8) };
+            var fBridge = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
+            var lblBridge = new Label { Text = "Công cụ ngoài:", AutoSize = true, Margin = new Padding(0, 8, 10, 0), ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
+
+            var bSpdRw = CreateActionButton(SpdAnalyzer.FindExternalTool("SpdReaderWriter.exe") != null ? "● SPD-Reader-Writer" : "↗ SPD-Reader-Writer", new Size(146, 32), Color.FromArgb(30, 58, 138));
+            bSpdRw.Click += (s, e) => SpdAnalyzer.LaunchExternalOrUrl("https://github.com/1a2m3/SPD-Reader-Writer", "SpdReaderWriter.exe");
+
+            var bDdr5 = CreateActionButton(SpdAnalyzer.FindExternalTool("DDR5XMPEditor.exe") != null ? "● DDR5 XMP Editor" : "↗ DDR5 XMP Editor", new Size(138, 32), Color.FromArgb(51, 65, 85));
+            bDdr5.Click += (s, e) => SpdAnalyzer.LaunchExternalOrUrl("https://github.com/ec-/DDR5XMPEditor", "DDR5XMPEditor.exe");
+
+            var bThp = CreateActionButton(SpdAnalyzer.FindExternalTool("Thaiphoon.exe") != null ? "● Thaiphoon" : "↗ HWiNFO64", new Size(106, 32), Color.FromArgb(51, 65, 85));
+            bThp.Click += (s, e) => SpdAnalyzer.LaunchExternalOrUrl("https://www.hwinfo.com/download/", "Thaiphoon.exe", "HWiNFO64.exe");
+
+            var bRec = CreateActionButton("↗ Cứu DDR5 SPD", new Size(124, 32), Color.FromArgb(51, 65, 85));
+            bRec.Click += (s, e) => SpdAnalyzer.LaunchExternalOrUrl("https://github.com/ubihazard/ddr5-spd-recovery", "ddr5-spd-recovery.exe");
+
+            fBridge.Controls.AddRange(new Control[] { lblBridge, bSpdRw, bDdr5, bThp, bRec });
+            bridgeCard.Controls.Add(fBridge);
+            root.Controls.Add(bridgeCard, 0, 2);
+
+            return root;
+        }
+
+        private void RenderSpdDecodeResult(SpdDecodeResult r)
+        {
+            _currentSpdDump = r;
+            _gridSpdInfo.Rows.Clear();
+            if (r == null || !r.ValidFile)
+            {
+                _lblSpdFileTitle.Text = "Không đọc được file SPD";
+                _txtSpdAlert.ForeColor = Theme.AccentRed;
+                _txtSpdAlert.Text = r != null ? r.ErrorMessage : "Lỗi không xác định.";
+                _btnSpdFixCrc.Enabled = false;
+                _btnSpdSyncPcb.Enabled = false;
+                return;
+            }
+
+            _lblSpdFileTitle.Text = string.Format("SPD: {0} ({1} byte · {2} {3})", r.FileName, r.FileSize, r.DramGeneration, r.ModuleType);
+            _gridSpdInfo.Rows.Add("Thế hệ / Dạng", r.DramGeneration + " — " + r.ModuleType + " (" + r.VoltageText + ")");
+            _gridSpdInfo.Rows.Add("Hãng Module", r.ModuleManufacturer);
+            _gridSpdInfo.Rows.Add("Hãng Die Chip", r.DieManufacturer);
+            _gridSpdInfo.Rows.Add("Part Number", r.PartNumber);
+            _gridSpdInfo.Rows.Add("Serial / SX", r.SerialNumber + "  •  " + r.ManufacturingDate);
+            _gridSpdInfo.Rows.Add("Cấu trúc chip", r.GeometrySummary);
+            _gridSpdInfo.Rows.Add("Timing JEDEC", r.TimingSummary);
+            _gridSpdInfo.Rows.Add("Profile OC", r.ProfileSummary);
+            _gridSpdInfo.Rows.Add("CRC-16", r.CrcSummaryText);
+
+            var alertLines = new List<string>();
+            if (r.AllCrcValid && r.LinterWarnings.Count == 0)
+            {
+                _txtSpdAlert.ForeColor = Theme.AccentGreen;
+                alertLines.Add("✓ SPD / Firmware HOÀN HẢO: Toàn bộ CRC-16 khớp chuẩn JEDEC và vượt qua kiểm tra Timing Linter.");
+            }
+            else
+            {
+                _txtSpdAlert.ForeColor = r.AllCrcValid ? Theme.AccentAmber : Theme.AccentRed;
+                for (int i = 0; i < r.LinterWarnings.Count; i++)
+                    alertLines.Add("⚠ " + r.LinterWarnings[i]);
+            }
+            _txtSpdAlert.Text = string.Join(Environment.NewLine, alertLines);
+            _txtSpdHex.Text = SpdAnalyzer.FormatHexDump(r.RawBytes, r.RawBytes.Length);
+            bool canFix = !r.AllCrcValid && r.CrcBlocks.Count > 0;
+            _btnSpdFixCrc.Enabled = canFix;
+            _btnSpdFixCrc.BackColor = canFix ? Color.FromArgb(15, 118, 110) : Color.FromArgb(30, 41, 59);
+            _btnSpdSyncPcb.Enabled = true;
+            _btnSpdSyncPcb.BackColor = Color.FromArgb(79, 70, 229);
+        }
+
+        private void OnSpdOpenClick(object sender, EventArgs e)
+        {
+            using (var dlg = new OpenFileDialog { Title = "Chọn file dump SPD (.bin / .thp / .spd)", Filter = "SPD Dump (*.bin;*.thp;*.spd;*.dmp)|*.bin;*.thp;*.spd;*.dmp|Tất cả (*.*)|*.*" })
+            {
+                if (dlg.ShowDialog() == DialogResult.OK)
+                    RenderSpdDecodeResult(SpdAnalyzer.DecodeFile(dlg.FileName));
+            }
+        }
+
+        private void OnSpdSampleClick(object sender, EventArgs e)
+        {
+            byte[] sample = SpdAnalyzer.CreateSampleDdr4Spd(true);
+            RenderSpdDecodeResult(SpdAnalyzer.DecodeBytes(sample, "Mau_DDR4_3200_16GB_LoiCRC.bin"));
+        }
+
+        private void OnSpdFixCrcClick(object sender, EventArgs e)
+        {
+            if (_currentSpdDump == null || !_currentSpdDump.ValidFile) return;
+            int fixedCnt;
+            byte[] repaired = SpdAnalyzer.BuildCrcRepairedBytes(_currentSpdDump, out fixedCnt);
+            if (repaired == null || fixedCnt == 0)
+            {
+                MessageBox.Show("Tất cả CRC-16 đã hợp lệ, không cần sửa.", "SPD Lab", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            using (var sfd = new SaveFileDialog
+            {
+                Title = "Lưu file SPD đã sửa chuẩn CRC-16",
+                Filter = "SPD Binary (*.bin)|*.bin",
+                FileName = Path.GetFileNameWithoutExtension(_currentSpdDump.FileName) + "_CRC_FIXED.bin"
+            })
+            {
+                if (sfd.ShowDialog() == DialogResult.OK)
+                {
+                    File.WriteAllBytes(sfd.FileName, repaired);
+                    RenderSpdDecodeResult(SpdAnalyzer.DecodeFile(sfd.FileName));
+                    MessageBox.Show(string.Format("Đã tính lại và sửa chuẩn {0} khối CRC-16!\nFile sạch đã lưu tại:\n{1}\n\nMang file này nạp bằng mạch nạp SPD ngoài (SPD-Reader-Writer / RT809H / CH341A).", fixedCnt, sfd.FileName),
+                        "Sửa CRC-16 thành công", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            }
+        }
+
+        private void OnSpdSyncPcbClick(object sender, EventArgs e)
+        {
+            if (_currentSpdDump == null || !_currentSpdDump.ValidFile) return;
+            var mode = _currentSpdDump.SuggestedPcbLayout;
+            _cmbLayout.SelectedIndex = mode == RamLayoutMode.X8DualRank ? 0 : (mode == RamLayoutMode.X8SingleRank ? 1 : (mode == RamLayoutMode.X16FourChip ? 2 : 3));
+            ShowPage(1);
+        }
+
+        private void OnSpdDiffClick(object sender, EventArgs e)
+        {
+            using (var d1 = new OpenFileDialog { Title = "Bước 1/2: Chọn file SPD THANH MẪU CÒN SỐNG (.bin)", Filter = "SPD Dump (*.bin;*.thp;*.spd)|*.bin;*.thp;*.spd|Tất cả (*.*)|*.*" })
+            {
+                if (d1.ShowDialog() != DialogResult.OK) return;
+                using (var d2 = new OpenFileDialog { Title = "Bước 2/2: Chọn file SPD THANH LỖI cần đối chiếu (.bin)", Filter = "SPD Dump (*.bin;*.thp;*.spd)|*.bin;*.thp;*.spd|Tất cả (*.*)|*.*" })
+                {
+                    if (d2.ShowDialog() != DialogResult.OK) return;
+                    byte[] b1 = File.ReadAllBytes(d1.FileName);
+                    byte[] b2 = File.ReadAllBytes(d2.FileName);
+                    RenderSpdDecodeResult(SpdAnalyzer.DecodeBytes(b2, Path.GetFileName(d2.FileName)));
+                    var diffs = SpdAnalyzer.DiffSpdBytes(b1, b2);
+                    var sb = new System.Text.StringBuilder();
+                    sb.AppendFormat("SO SÁNH SPD DIFF: [{0}] vs [{1}]\r\n", Path.GetFileName(d1.FileName), Path.GetFileName(d2.FileName));
+                    sb.AppendFormat("Tổng số byte khác nhau: {0} / {1} byte\r\n", diffs.Count, Math.Min(b1.Length, b2.Length));
+                    sb.AppendLine("------------------------------------------------------------------");
+                    sb.AppendLine("Offset  Mẫu sống -> Thanh lỗi  XOR   Vùng JEDEC");
+                    sb.AppendLine("------------------------------------------------------------------");
+                    for (int i = 0; i < Math.Min(200, diffs.Count); i++)
+                    {
+                        var df = diffs[i];
+                        sb.AppendFormat("0x{0:X3}     0x{1:X2}   ->   0x{2:X2}    0x{3:X2}  {4}\r\n",
+                            df.Offset, df.ExpectedByte, df.ActualByte, df.ExpectedByte ^ df.ActualByte, df.Section);
+                    }
+                    if (diffs.Count == 0) sb.AppendLine("✓ HAI FILE GIỐNG NHAU HOÀN TOÀN 100% (0 byte lệch).");
+                    _txtSpdHex.Text = sb.ToString();
+                }
+            }
         }
 
         private Panel BuildThermalProbePage()
@@ -617,6 +915,7 @@ namespace RamTestPro
             _gridErrors.Columns.Add("Pattern", "Bài test");
             _gridErrors.Columns.Add("VAddr", "Địa chỉ ảo");
             _gridErrors.Columns.Add("PAddr", "Vật lý (AWE)");
+            _gridErrors.Columns.Add("Xor", "XOR");
             _gridErrors.Columns.Add("Flip", "Lật bit");
             _gridErrors.Columns.Add("Bits", "Bit");
             _gridErrors.Columns.Add("Lane", "Chip");
@@ -629,7 +928,7 @@ namespace RamTestPro
 
         private RoundedCard CreateStatCard(string title, string value, Color accent, out Label valueLabel)
         {
-            var card = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(4, 2, 4, 6), Padding = new Padding(14, 8, 14, 8) };
+            var card = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(4, 2, 4, 2), Padding = new Padding(14, 10, 14, 8), AccentBarColor = accent };
             var g = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
             g.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             g.RowStyles.Add(new RowStyle(SizeType.Absolute, 20f));
@@ -750,6 +1049,7 @@ namespace RamTestPro
                     err.PatternName,
                     string.Format("0x{0:X16}", err.VirtualAddress),
                     err.HasPhysicalAddress ? string.Format("0x{0:X12}", err.PhysicalAddress) : "N/A",
+                    string.Format("0x{0:X16}", err.XorMask),
                     err.FlipDirection,
                     err.FaultyBitsText,
                     err.FaultyLanesText
@@ -978,7 +1278,8 @@ namespace RamTestPro
                 ReclaimedMB = _engine.LastReclaimedMB,
                 AvgSpeedMBps = _engine.LastAverageSpeedMBps,
                 DurationSeconds = _lastElapsed.TotalSeconds,
-                UsedAwe = _engine.LastRunUsedAwe
+                UsedAwe = _engine.LastRunUsedAwe,
+                SpdDump = _currentSpdDump
             };
         }
 
@@ -1026,7 +1327,7 @@ namespace RamTestPro
                 _engine.Errors, _engine.PatternResults,
                 _engine.LastBenchmark, _engine.LastLatencyLadder,
                 _lastTestedMB, _lastElapsed, _engine.LastAverageSpeedMBps, _engine.LastRunUsedAwe,
-                caseId, _engine.LastReclaimedMB, _previousRun);
+                caseId, _engine.LastReclaimedMB, _previousRun, _currentSpdDump);
             MessageBox.Show("Đã xuất: " + path, "RamTest Pro", MessageBoxButtons.OK, MessageBoxIcon.Information);
             try { Process.Start(path); } catch { }
         }

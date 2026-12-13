@@ -2,81 +2,163 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Trung tâm Chẩn đoán &amp; Mọi lần test · RamTest Pro</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RamTest Pro Hub · Chẩn đoán RAM &amp; SPD/FW Lab</title>
 <style>
+  :root{
+    --bg:#070c17;--surface:#0f172a;--card:#131e33;--card-hi:#192742;--border:#243554;
+    --cyan:#38bdf8;--blue:#3b82f6;--green:#34d399;--amber:#fbbf24;--red:#f87171;--indigo:#818cf8;
+    --text:#f1f5f9;--muted:#94a3b8;
+  }
   *{box-sizing:border-box}
-  body{margin:0;background:#0b1120;color:#e2e8f0;font:14px/1.55 "Segoe UI",system-ui,sans-serif}
-  header{background:#0f172a;border-bottom:1px solid #1e293b;position:sticky;top:0;z-index:10}
-  nav,main{width:min(1280px,95%);margin:auto}
-  nav,.bar,.controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-  nav{min-height:64px;padding:8px 0;font-weight:700}
-  nav b{color:#38bdf8;font-size:18px;letter-spacing:.03em}
-  nav span{color:#94a3b8;font-weight:400;font-size:13px}
+  body{
+    margin:0;color:var(--text);font:14px/1.55 "Segoe UI",system-ui,-apple-system,sans-serif;
+    background:radial-gradient(ellipse 80% 340px at 50% -60px,rgba(56,189,248,.13),transparent 70%),var(--bg);
+    min-height:100vh;
+  }
+  header{
+    background:rgba(15,23,42,.86);backdrop-filter:blur(12px);
+    border-bottom:1px solid var(--border);position:sticky;top:0;z-index:20;
+  }
+  nav,main{width:min(1320px,95%);margin:auto}
+  nav,.controls,.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  nav{min-height:64px;padding:10px 0}
+  .brand{display:flex;align-items:center;gap:10px;margin-right:8px}
+  .logo{
+    width:34px;height:34px;border-radius:9px;display:grid;place-items:center;font-weight:900;font-size:15px;
+    background:linear-gradient(135deg,#0284c7,#38bdf8);color:#071120;box-shadow:0 4px 14px rgba(56,189,248,.28);
+  }
+  .brand-txt b{display:block;color:var(--cyan);font-size:16px;letter-spacing:.04em;line-height:1.1}
+  .brand-txt span{color:var(--muted);font-size:11.5px;font-weight:500}
   .space{flex:1}
-  main{padding:20px 0 60px}
-  button,input,select{font:inherit;border:1px solid #2a3958;background:#172136;color:#f1f5f9;padding:8px 12px;border-radius:8px}
+  main{padding:22px 0 64px}
+  button,input,select{
+    font:inherit;border:1px solid var(--border);background:var(--surface);color:var(--text);
+    padding:8px 13px;border-radius:9px;transition:all .15s ease;
+  }
   button,select{cursor:pointer}
-  button.primary{background:#0ea5e9;color:#0b1120;border-color:#0ea5e9;font-weight:700}
-  button.tab{background:#131c31;color:#94a3b8;font-weight:600}
-  button.tab.active{background:#1e3a8a;color:#fff;border-color:#3b82f6}
-  .metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
-  .card{background:#172136;border:1px solid #2a3958;border-radius:12px;padding:16px;margin-bottom:14px}
-  .card small{color:#94a3b8;display:block;font-size:11.5px;text-transform:uppercase}
-  .card strong{font-size:26px;color:#38bdf8}
+  button:hover{border-color:#3b5685;background:var(--card-hi)}
+  button.primary{background:linear-gradient(135deg,#0284c7,#38bdf8);color:#071120;border:none;font-weight:700}
+  button.primary:hover{filter:brightness(1.08)}
+  button.teal{background:#0f766e;border-color:#14b8a6;color:#fff;font-weight:700}
+  button.amber{background:#92400e;border-color:#f59e0b;color:#fff;font-weight:700}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.tab{background:transparent;border-color:transparent;color:var(--muted);font-weight:600;padding:8px 12px}
+  button.tab:hover{color:var(--text);background:rgba(30,58,138,.28)}
+  button.tab.active{background:rgba(30,58,138,.65);color:#fff;border-color:#3b82f6}
+  .metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
+  .card{
+    background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px;margin-bottom:16px;
+    box-shadow:0 8px 24px rgba(0,0,0,.22);position:relative;overflow:hidden;
+  }
+  .kpi{padding-top:20px}
+  .kpi::before{content:"";position:absolute;top:0;left:0;right:0;height:3px;background:var(--accent,var(--cyan))}
+  .kpi small{color:var(--muted);display:block;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
+  .kpi strong{display:block;font-size:28px;color:var(--accent,var(--cyan));line-height:1.25;margin:4px 0 2px}
+  .kpi .sub{color:var(--muted);font-size:12px}
+  .grid-2{display:grid;grid-template-columns:1.1fr .9fr;gap:16px}
+  .grid-tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:12px}
+  .tool-card{
+    background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:14px;
+    display:flex;flex-direction:column;gap:6px;
+  }
+  .tool-card b{color:var(--cyan);font-size:14px}
+  .tool-card p{margin:0;color:var(--muted);font-size:12.5px;flex:1}
   table{width:100%;border-collapse:collapse;margin-top:8px}
-  th,td{border-bottom:1px solid #24324d;padding:9px 8px;text-align:left;font-size:13px;vertical-align:top}
-  th{color:#94a3b8;font-weight:600;white-space:nowrap}
-  tr:hover td{background:#1c2942}
+  th,td{border-bottom:1px solid #1e2d48;padding:10px 9px;text-align:left;font-size:13px;vertical-align:top}
+  th{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;white-space:nowrap;background:rgba(15,23,42,.55)}
+  tr:hover td{background:rgba(30,58,138,.18)}
   .tbl-wrap{overflow-x:auto}
-  .tag{display:inline-block;padding:2px 8px;border-radius:6px;font-size:11.5px;font-weight:700;white-space:nowrap}
-  .PASS{background:#143a2b;color:#6ee7b7}
-  .FAIL,.open,.again{background:#451a1a;color:#fca5a5}
-  .WHEA,.STOPPED,.working{background:#422c0c;color:#fcd34d}
-  .fixed{background:#143a2b;color:#6ee7b7}
-  .muted{color:#94a3b8;font-size:12.5px}
-  a{color:#38bdf8;text-decoration:none;font-weight:700}
+  .tag{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:700;white-space:nowrap}
+  .PASS,.fixed{background:rgba(16,185,129,.16);color:#6ee7b7;border:1px solid rgba(52,211,153,.35)}
+  .FAIL,.open,.again{background:rgba(239,68,68,.18);color:#fca5a5;border:1px solid rgba(248,113,113,.4)}
+  .WHEA,.STOPPED,.working,.WARN{background:rgba(245,158,11,.18);color:#fcd34d;border:1px solid rgba(251,191,36,.4)}
+  .muted{color:var(--muted);font-size:12.5px}
+  .ram-sub{display:block;color:#7dd3fc;font-size:12px;margin-top:2px;font-family:Consolas,monospace}
+  .score-bar{height:5px;background:#1e293b;border-radius:4px;overflow:hidden;margin-top:4px;width:64px}
+  .score-bar i{display:block;height:100%;border-radius:4px}
+  a{color:var(--cyan);text-decoration:none;font-weight:700}
   a:hover{text-decoration:underline}
-  .chip-bars{display:grid;grid-template-columns:repeat(8,1fr);gap:8px;margin-top:10px}
-  .chip-box{background:#0f172a;border:1px solid #2a3958;border-radius:8px;padding:10px;text-align:center}
-  .chip-box b{display:block;font-size:15px}
-  .trend{display:flex;align-items:flex-end;gap:4px;height:46px;margin-top:6px}
-  .trend i{flex:1;min-height:3px;border-radius:2px 2px 0 0;background:#34d399}
-  .trend i.has-err{background:#f87171}
+  code{color:#7dd3fc;background:rgba(15,23,42,.8);padding:1px 5px;border-radius:4px;font-size:12px}
+  .chip-bars{display:grid;grid-template-columns:repeat(8,1fr);gap:10px;margin-top:12px}
+  .chip-box{
+    background:linear-gradient(180deg,#0f172a,#0b1323);border:1px solid var(--border);
+    border-radius:10px;padding:12px 8px;text-align:center;
+  }
+  .chip-box b{display:block;font-size:16px}
+  .trend{display:flex;align-items:flex-end;gap:4px;height:48px;margin-top:8px}
+  .trend i{flex:1;min-height:4px;border-radius:3px 3px 0 0;background:var(--green)}
+  .trend i.has-err{background:var(--red)}
+  .dropzone{
+    border:2px dashed #334e7b;border-radius:12px;padding:16px;text-align:center;background:rgba(15,23,42,.6);
+    cursor:pointer;transition:border-color .15s,background .15s;margin-bottom:12px;
+  }
+  .dropzone:hover,.dropzone.drag{border-color:var(--cyan);background:rgba(56,189,248,.08)}
+  pre.hex{
+    background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px;margin:8px 0 0;
+    color:#bae6fd;font:12px/1.45 Consolas,monospace;max-height:360px;overflow:auto;white-space:pre;
+  }
+  .alert-box{padding:11px 14px;border-radius:10px;margin-top:10px;font-size:13px}
+  .alert-ok{background:rgba(16,185,129,.12);border:1px solid rgba(52,211,153,.35);color:#6ee7b7}
+  .alert-err{background:rgba(239,68,68,.13);border:1px solid rgba(248,113,113,.4);color:#fca5a5}
+  .alert-warn{background:rgba(245,158,11,.13);border:1px solid rgba(251,191,36,.4);color:#fde68a}
   [hidden]{display:none!important}
-  @media(max-width:850px){.metrics{grid-template-columns:1fr 1fr}.chip-bars{grid-template-columns:repeat(4,1fr)}}
+  @media(max-width:960px){.metrics,.grid-2{grid-template-columns:1fr}.chip-bars{grid-template-columns:repeat(4,1fr)}}
+  @media(min-width:600px) and (max-width:960px){.metrics{grid-template-columns:1fr 1fr}}
 </style>
 </head>
 <body>
 <header>
   <nav>
-    <b>RAMTEST PRO</b>
-    <span>/ Mọi lần test · Sổ lỗi · Chẩn đoán</span>
+    <div class="brand">
+      <div class="logo">TP</div>
+      <div class="brand-txt">
+        <b>RAMTEST PRO HUB</b>
+        <span>Mọi lần test · Sổ lỗi · SPD/FW Lab</span>
+      </div>
+    </div>
     <div class="space"></div>
     <button id="tRuns" class="tab active">📋 Mọi lần test</button>
+    <button id="tSpd" class="tab">🧬 SPD / FW Lab</button>
     <button id="tIssues" class="tab">🚨 Sổ lỗi &amp; BSOD</button>
     <button id="tStats" class="tab">🧩 Chip &amp; Phần cứng</button>
-    <button id="tLookup" class="tab">🔍 Tra cứu mã</button>
-    <select id="days"><option value="1">24 giờ</option><option value="7">7 ngày</option><option value="30" selected>30 ngày</option><option value="90">90 ngày</option></select>
-    <button id="reload" class="primary">Làm mới</button>
+    <button id="tLookup" class="tab">🔍 Tra cứu &amp; Tải App</button>
+    <select id="days" title="Khoảng thời gian"><option value="1">24 giờ</option><option value="7">7 ngày</option><option value="30" selected>30 ngày</option><option value="90">90 ngày</option></select>
+    <button id="reload" class="primary">↻ Làm mới</button>
   </nav>
 </header>
+
 <main>
   <div class="metrics">
-    <div class="card"><small>Tổng lượt test</small><strong id="mRuns">0</strong><span class="muted" id="mPassRate">--</span></div>
-    <div class="card"><small>Ca phát hiện LỖI RAM / WHEA</small><strong id="mFailRuns" style="color:#f87171">0</strong><span class="muted">Bấm lọc "Chỉ ca LỖI" để xem</span></div>
-    <div class="card"><small>Crash App / BSOD Recovery</small><strong id="mCrash" style="color:#fbbf24">0</strong><span class="muted">Sự kiện sự cố phần mềm</span></div>
-    <div class="card"><small>Xu hướng theo ngày (Xanh=Đạt · Đỏ=Có lỗi)</small><div id="trend" class="trend"></div></div>
+    <div class="card kpi" style="--accent:#38bdf8">
+      <small>Tổng lượt test</small>
+      <strong id="mRuns">0</strong>
+      <div class="sub" id="mPassRate">Tỷ lệ đạt: --</div>
+    </div>
+    <div class="card kpi" style="--accent:#f87171">
+      <small>Ca phát hiện LỖI RAM / WHEA</small>
+      <strong id="mFailRuns">0</strong>
+      <div class="sub" id="mSpdAlerts">Cảnh báo SPD/FW: 0 ca</div>
+    </div>
+    <div class="card kpi" style="--accent:#fbbf24">
+      <small>Crash App / BSOD Recovery</small>
+      <strong id="mCrash">0</strong>
+      <div class="sub">Hộp đen tự động đồng bộ</div>
+    </div>
+    <div class="card kpi" style="--accent:#34d399">
+      <small>Xu hướng theo ngày (Xanh=Đạt · Đỏ=Lỗi)</small>
+      <div id="trend" class="trend"></div>
+    </div>
   </div>
 
   <!-- TAB 1: ALL TEST RUNS -->
   <div id="vRuns" class="card">
-    <div class="controls" style="margin-bottom:10px">
-      <input id="qRun" type="search" placeholder="Tìm mã TP-XXXXXX, mã ca, tên máy, CPU, RAM, chip lỗi (C1..C8)..." style="min-width:260px;flex:1">
+    <div class="controls" style="margin-bottom:12px">
+      <input id="qRun" type="search" placeholder="Tìm mã TP-XXXXXX, mã ca, tên máy, CPU, hãng/mã RAM, chip lỗi (C1..C8)..." style="min-width:260px;flex:1">
       <select id="fStatus">
         <option value="">Tất cả kết quả</option>
         <option value="ERR">Chỉ ca CÓ LỖI (FAIL / WHEA)</option>
-        <option value="SPD">Chỉ ca cảnh báo SPD/FW</option>
+        <option value="SPD">Chỉ ca cảnh báo SPD / FW</option>
         <option value="PASS">Chỉ ca ĐẠT (PASS)</option>
         <option value="STOPPED">Dừng giữa chừng</option>
       </select>
@@ -85,16 +167,52 @@
     <div class="tbl-wrap">
       <table>
         <thead>
-          <tr><th>Báo cáo (HTML)</th><th>Mã ca</th><th>Thời gian</th><th>Máy &amp; Thanh RAM</th><th>Bài đạt</th><th>Độ phủ</th><th>Chip lỗi / SPD</th><th>Điểm</th><th>Kết quả</th></tr>
+          <tr><th>Báo cáo (HTML)</th><th>Mã ca</th><th>Thời gian</th><th>Máy, CPU &amp; Thanh RAM</th><th>Bài đạt</th><th>Độ phủ</th><th>Chip lỗi / SPD</th><th>Điểm</th><th>Kết quả</th></tr>
         </thead>
         <tbody id="tbRuns"></tbody>
       </table>
     </div>
   </div>
 
-  <!-- TAB 2: APP CRASHES & BSOD -->
+  <!-- TAB 2: ONLINE CLIENT-SIDE SPD / FW LAB -->
+  <div id="vSpd" hidden>
+    <div class="card">
+      <div class="controls" style="margin-bottom:12px">
+        <h2 style="margin:0;color:var(--cyan);font-size:17px">🧬 SPD / Firmware Lab Online (DDR3 · DDR4 · DDR5 — Xử lý 100% tại trình duyệt)</h2>
+        <div class="space"></div>
+        <button id="btnSpdSample" class="amber">🧪 Tải mẫu DDR4 lỗi CRC</button>
+        <button id="btnSpdFix" class="teal" disabled>🛠 Sửa CRC-16 &amp; Tải .bin sạch</button>
+        <button id="btnSpdDiff">🔍 So sánh 2 file .bin</button>
+      </div>
+      <div id="spdDrop" class="dropzone">
+        <b>Kéo thả file dump SPD (.bin / .thp / .spd) vào đây hoặc bấm để chọn file</b>
+        <div class="muted" style="margin-top:4px">Đọc chuẩn JEDEC 256B/512B/1024B từ SPD-Reader-Writer, RT809H, CH341A, Thaiphoon Burner · Bảo mật: file không gửi lên máy chủ.</div>
+        <input id="spdFile" type="file" accept=".bin,.thp,.spd,.dmp" hidden>
+        <input id="spdDiffA" type="file" accept=".bin,.thp,.spd,.dmp" hidden>
+        <input id="spdDiffB" type="file" accept=".bin,.thp,.spd,.dmp" hidden>
+      </div>
+      <div class="grid-2">
+        <div>
+          <div class="muted" id="spdTitle" style="font-weight:700;color:var(--cyan)">Chưa chọn file SPD</div>
+          <div class="tbl-wrap">
+            <table>
+              <thead><tr><th style="width:36%">Thông số JEDEC</th><th>Giá trị giải mã</th></tr></thead>
+              <tbody id="tbSpd"><tr><td colspan="2" class="muted">Chọn file .bin/.thp hoặc bấm "Tải mẫu DDR4 lỗi CRC" để xem giải mã Die, Geometry, Timing, XMP/EXPO &amp; CRC-16.</td></tr></tbody>
+            </table>
+          </div>
+          <div id="spdAlert" class="alert-box alert-ok" hidden></div>
+        </div>
+        <div>
+          <div class="muted" id="hexTitle" style="font-weight:700;color:var(--text)">Hex Inspector / Byte Diff</div>
+          <pre id="spdHex" class="hex">Sẵn sàng hiển thị Hex Dump hoặc so sánh byte-by-byte giữa thanh sống và thanh lỗi.</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: APP CRASHES & BSOD -->
   <div id="vIssues" class="card" hidden>
-    <div class="controls" style="margin-bottom:10px">
+    <div class="controls" style="margin-bottom:12px">
       <input id="qIss" type="search" placeholder="Tìm mã lỗi, CPU, RAM, dòng máy, chi tiết..." style="min-width:260px;flex:1">
       <select id="fCode"><option value="">Mọi loại sự cố</option></select>
     </div>
@@ -106,32 +224,63 @@
     </div>
   </div>
 
-  <!-- TAB 3: CHIP & HARDWARE STATS -->
+  <!-- TAB 4: CHIP & HARDWARE STATS -->
   <div id="vStats" hidden>
     <div class="card">
-      <small>Phân bố tổng số lỗi theo 8 Chip / Byte Lane (C1 → C8)</small>
+      <h2 style="margin:0 0 4px;color:var(--cyan);font-size:16px">Phân bố tổng số lỗi theo 8 Chip / Byte Lane (C1 → C8)</h2>
+      <div class="muted">Tổng hợp trực tiếp từ toàn bộ báo cáo test RAM trong khoảng thời gian đã chọn</div>
       <div id="chipBars" class="chip-bars"></div>
     </div>
-    <div class="card">
-      <small>Thống kê theo Hãng sản xuất RAM</small>
-      <div class="tbl-wrap"><table><thead><tr><th>Hãng RAM</th><th>Tổng lượt test</th><th>Số ca lỗi</th><th>Tỷ lệ lỗi</th></tr></thead><tbody id="tbMfg"></tbody></table></div>
-    </div>
-    <div class="card">
-      <small>Thống kê theo Dòng máy &amp; CPU</small>
-      <div class="tbl-wrap"><table><thead><tr><th>Dòng máy</th><th>CPU</th><th>Tổng lượt</th><th>Ca lỗi RAM</th><th>Độ phủ TB</th><th>Điểm thấp nhất</th></tr></thead><tbody id="tbHw"></tbody></table></div>
+    <div class="grid-2">
+      <div class="card">
+        <h2 style="margin:0 0 8px;color:var(--cyan);font-size:15px">Thống kê theo Hãng sản xuất RAM</h2>
+        <div class="tbl-wrap"><table><thead><tr><th>Hãng RAM</th><th>Tổng lượt</th><th>Ca lỗi</th><th>Tỷ lệ lỗi</th></tr></thead><tbody id="tbMfg"></tbody></table></div>
+      </div>
+      <div class="card">
+        <h2 style="margin:0 0 8px;color:var(--cyan);font-size:15px">Thống kê theo Dòng máy &amp; CPU</h2>
+        <div class="tbl-wrap"><table><thead><tr><th>Dòng máy</th><th>CPU</th><th>Lượt</th><th>Lỗi</th><th>Độ phủ</th><th>Điểm min</th></tr></thead><tbody id="tbHw"></tbody></table></div>
+      </div>
     </div>
   </div>
 
-  <!-- TAB 4: QUICK LOOKUP -->
-  <div id="vLookup" class="card" hidden>
-    <h2 style="margin-top:0;color:#38bdf8">Tra cứu nhanh báo cáo theo Mã (TP-XXXXXX)</h2>
-    <p class="muted">Nhập mã báo cáo từ khách hàng hoặc tem máy để mở trực tiếp trang HTML đầy đủ sơ đồ chip, kiểm tra SPD/FW &amp; kết quả 22 bài test.</p>
-    <div class="controls">
-      <input id="lookupCode" placeholder="Ví dụ: TP-J8EY6P" style="width:260px;font-weight:700;text-transform:uppercase">
-      <button id="btnGoLookup" class="primary">Mở báo cáo đầy đủ →</button>
+  <!-- TAB 5: QUICK LOOKUP & OPEN-SOURCE TOOLKIT -->
+  <div id="vLookup" hidden>
+    <div class="card">
+      <h2 style="margin:0 0 6px;color:var(--cyan);font-size:18px">🔍 Tra cứu nhanh báo cáo theo Mã (TP-XXXXXX)</h2>
+      <p class="muted" style="margin-top:0">Nhập mã báo cáo từ tem máy hoặc khách hàng để mở trang HTML đầy đủ sơ đồ 2 mặt PCB, SPD/FW &amp; 22 thuật toán kiểm tra.</p>
+      <div class="controls">
+        <input id="lookupCode" placeholder="Ví dụ: TP-JNWAXX" style="width:260px;font-weight:700;text-transform:uppercase">
+        <button id="btnGoLookup" class="primary">Mở báo cáo đầy đủ →</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2 style="margin:0 0 6px;color:var(--cyan);font-size:17px">🧰 Tải RamTest Pro &amp; Bộ công cụ phần cứng mã nguồn mở chuẩn</h2>
+      <div class="grid-tools">
+        <div class="tool-card">
+          <b>⚡ RamTest Pro (1 file EXE)</b>
+          <p>Bản phát hành chính thức có kiểm tra SHA-256, 22 bài test AVX2/Rowhammer/TM5 &amp; tích hợp SPD Lab.</p>
+          <a href="https://github.com/namhbcf1/truongphat-ramtest/releases/latest" target="_blank">Tải bản mới nhất trên GitHub →</a>
+        </div>
+        <div class="tool-card">
+          <b>🔧 SPD-Reader-Writer (GPLv3)</b>
+          <p>Đọc/nạp EEPROM SPD DDR3/DDR4/DDR5 &amp; xử lý khóa ghi RSWP bằng mạch nạp Arduino Nano hoặc SMBus.</p>
+          <a href="https://github.com/1a2m3/SPD-Reader-Writer" target="_blank">Mở GitHub 1a2m3/SPD-Reader-Writer →</a>
+        </div>
+        <div class="tool-card">
+          <b>🧪 DDR5 XMP / EXPO Editor</b>
+          <p>Chỉnh sửa profile XMP 3.0 &amp; AMD EXPO cho file dump DDR5 1024-byte trước khi nạp lại EEPROM.</p>
+          <a href="https://github.com/ec-/DDR5XMPEditor" target="_blank">Mở GitHub ec-/DDR5XMPEditor →</a>
+        </div>
+        <div class="tool-card">
+          <b>🩺 DDR5 SPD Recovery (Linux)</b>
+          <p>Khôi phục thanh RAM DDR5 bị hỏng/corrupt EEPROM SPD hoặc lỗi bus SMBus.</p>
+          <a href="https://github.com/ubihazard/ddr5-spd-recovery" target="_blank">Mở GitHub ddr5-spd-recovery →</a>
+        </div>
+      </div>
     </div>
   </div>
 </main>
+
 <script>
 const $ = id => document.getElementById(id);
 const LABELS = {
@@ -144,15 +293,15 @@ const LABELS = {
 const STATES = { open:'Mới', working:'Đang xử lý', fixed:'Đã sửa', again:'Tái diễn' };
 let runs = [], issues = [], hw = [], stats = { chip_totals:[0,0,0,0,0,0,0,0], manufacturers:[] };
 const fmtTime = sec => new Date(sec * 1000).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
-const fmtDur = s => { s = Math.max(0, Math.floor(s||0)); return [Math.floor(s/3600), Math.floor((s%3600)/60), s%60].map(x=>String(x).padStart(2,'0')).join(':'); };
 
 function switchTab(name) {
-  ['Runs','Issues','Stats','Lookup'].forEach(t => {
+  ['Runs','Spd','Issues','Stats','Lookup'].forEach(t => {
     $('v'+t).hidden = t !== name;
     $('t'+t).classList.toggle('active', t === name);
   });
 }
 $('tRuns').onclick = () => switchTab('Runs');
+$('tSpd').onclick = () => switchTab('Spd');
 $('tIssues').onclick = () => switchTab('Issues');
 $('tStats').onclick = () => switchTab('Stats');
 $('tLookup').onclick = () => switchTab('Lookup');
@@ -160,6 +309,7 @@ $('btnGoLookup').onclick = () => {
   const c = $('lookupCode').value.trim().toUpperCase();
   if (c) window.open('/r/' + encodeURIComponent(c), '_blank');
 };
+$('lookupCode').onkeydown = e => { if (e.key === 'Enter') $('btnGoLookup').click(); };
 
 async function load() {
   $('reload').disabled = true;
@@ -198,13 +348,14 @@ function getFilteredRuns() {
 function render() {
   const fRuns = getFilteredRuns();
   const failCount = runs.filter(r => r.total_errors > 0 || r.whea_errors > 0).length;
+  const spdCount = runs.filter(r => r.spd_warn > 0).length;
   const passPct = runs.length ? Math.round(((runs.length - failCount) * 100) / runs.length) : 100;
   $('mRuns').textContent = runs.length;
-  $('mPassRate').textContent = 'Tỷ lệ đạt: ' + passPct + '%';
+  $('mPassRate').textContent = 'Tỷ lệ đạt: ' + passPct + '% (' + (runs.length - failCount) + '/' + runs.length + ')';
   $('mFailRuns').textContent = failCount;
+  $('mSpdAlerts').textContent = 'Cảnh báo SPD/FW: ' + spdCount + ' ca';
   $('mCrash').textContent = issues.filter(r => ['panic','bsod_recovery','engine_error'].includes(r.code)).reduce((s,r)=>s+r.n, 0);
 
-  // Trend graph
   const byDay = {};
   for (const r of runs) {
     if (!byDay[r.day]) byDay[r.day] = { n: 0, err: 0 };
@@ -218,14 +369,13 @@ function render() {
     const day = new Date(Date.now() + 25200000 - i * 86400000).toISOString().slice(0, 10);
     const info = byDay[day] || { n: 0, err: 0 };
     const bar = document.createElement('i');
-    bar.style.height = Math.max(6, Math.round((info.n / maxDay) * 100)) + '%';
+    bar.style.height = Math.max(8, Math.round((info.n / maxDay) * 100)) + '%';
     if (info.err > 0) bar.className = 'has-err';
-    if (info.n === 0) bar.style.background = '#24324d';
+    if (info.n === 0) bar.style.background = '#1e2d48';
     bar.title = day + ': ' + info.n + ' lượt (' + info.err + ' lỗi)';
     trEl.appendChild(bar);
   }
 
-  // Runs Table
   const tbR = $('tbRuns'); tbR.replaceChildren();
   if (!fRuns.length) {
     const tr = document.createElement('tr'); const td = document.createElement('td');
@@ -234,34 +384,63 @@ function render() {
   }
   for (const r of fRuns) {
     const tr = document.createElement('tr');
-    const td0 = document.createElement('td');
+    const tdCode = document.createElement('td');
     const a = document.createElement('a'); a.href = '/r/' + r.share_code; a.textContent = '📄 ' + r.share_code; a.target = '_blank';
-    td0.appendChild(a); tr.appendChild(td0);
-    const chipCell = (r.bad_chips ? 'Chip ' + r.bad_chips : 'Chip OK') + (r.spd_warn > 0 ? ' · ⚠ SPD' : '');
-    [r.case_id||'--', fmtTime(r.created_at), [r.model, r.cpu, r.ram].filter(Boolean).join(' · '),
-     r.pat_summary || '--',
-     r.tested_mb+' MB ('+Number(r.coverage_pct||0).toFixed(0)+'%)',
-     chipCell, r.health_score + '/100', null].forEach((val, idx) => {
-      const td = document.createElement('td');
-      if (idx === 7) {
-        const sp = document.createElement('span');
-        const st = r.total_errors > 0 ? 'FAIL' : (r.whea_errors > 0 ? 'WHEA' : r.run_status);
-        sp.className = 'tag ' + st;
-        sp.textContent = st === 'FAIL' ? ('LỖI (' + r.total_errors + ')') : (st === 'WHEA' ? ('WHEA (' + r.whea_errors + ')') : (st === 'STOPPED' ? 'DỪNG' : 'PASS'));
-        td.appendChild(sp);
-      } else {
-        td.textContent = val;
-        if (idx === 5 && (r.bad_chips || r.spd_warn > 0)) { td.style.color = r.bad_chips ? '#f87171' : '#fbbf24'; td.style.fontWeight = '700'; }
-      }
-      tr.appendChild(td);
-    });
+    tdCode.appendChild(a);
+    const ver = document.createElement('div'); ver.className = 'muted'; ver.style.fontSize = '11px'; ver.textContent = 'v' + r.version;
+    tdCode.appendChild(ver); tr.appendChild(tdCode);
+
+    const tdCase = document.createElement('td'); tdCase.textContent = r.case_id || '--'; tr.appendChild(tdCase);
+    const tdTime = document.createElement('td'); tdTime.textContent = fmtTime(r.created_at); tr.appendChild(tdTime);
+
+    const tdHw = document.createElement('td');
+    const hwTop = document.createElement('div'); hwTop.textContent = [r.model, r.cpu].filter(Boolean).join(' · ');
+    tdHw.appendChild(hwTop);
+    if (r.ram) { const ramEl = document.createElement('span'); ramEl.className = 'ram-sub'; ramEl.textContent = r.ram; tdHw.appendChild(ramEl); }
+    tr.appendChild(tdHw);
+
+    const tdPat = document.createElement('td'); tdPat.textContent = r.pat_summary || '--'; tdPat.style.fontWeight = '700'; tr.appendChild(tdPat);
+    const tdCov = document.createElement('td'); tdCov.textContent = r.tested_mb + ' MB (' + Number(r.coverage_pct||0).toFixed(0) + '%)'; tr.appendChild(tdCov);
+
+    const tdChip = document.createElement('td');
+    if (r.bad_chips) {
+      const sp = document.createElement('span'); sp.className = 'tag FAIL'; sp.textContent = 'Chip ' + r.bad_chips;
+      tdChip.appendChild(sp);
+    } else {
+      const sp = document.createElement('span'); sp.className = 'muted'; sp.textContent = 'Chip OK';
+      tdChip.appendChild(sp);
+    }
+    if (r.spd_warn > 0) {
+      const sp2 = document.createElement('span'); sp2.className = 'tag WARN'; sp2.style.marginLeft = '4px'; sp2.textContent = '⚠ SPD';
+      tdChip.appendChild(sp2);
+    }
+    tr.appendChild(tdChip);
+
+    const tdScore = document.createElement('td');
+    const scColor = r.health_score >= 90 ? '#34d399' : (r.health_score >= 60 ? '#fbbf24' : '#f87171');
+    const scTxt = document.createElement('b'); scTxt.style.color = scColor; scTxt.textContent = r.health_score + '/100';
+    const barW = document.createElement('div'); barW.className = 'score-bar';
+    const barF = document.createElement('i'); barF.style.width = r.health_score + '%'; barF.style.background = scColor;
+    barW.appendChild(barF); tdScore.appendChild(scTxt); tdScore.appendChild(barW); tr.appendChild(tdScore);
+
+    const tdSt = document.createElement('td');
+    const sp = document.createElement('span');
+    const st = r.total_errors > 0 ? 'FAIL' : (r.whea_errors > 0 ? 'WHEA' : r.run_status);
+    sp.className = 'tag ' + st;
+    sp.textContent = st === 'FAIL' ? ('LỖI (' + r.total_errors + ')') : (st === 'WHEA' ? ('WHEA (' + r.whea_errors + ')') : (st === 'STOPPED' ? 'DỪNG' : 'PASS'));
+    tdSt.appendChild(sp); tr.appendChild(tdSt);
     tbR.appendChild(tr);
   }
 
-  // Issues Table
   const qi = $('qIss').value.trim().toLowerCase(), fc = $('fCode').value;
   const tbI = $('tbIssues'); tbI.replaceChildren();
-  for (const r of issues.filter(x => (!fc || x.code === fc) && [x.code, LABELS[x.code], x.model, x.cpu, x.ram, x.detail].join(' ').toLowerCase().includes(qi))) {
+  const filtIss = issues.filter(x => (!fc || x.code === fc) && [x.code, LABELS[x.code], x.model, x.cpu, x.ram, x.detail].join(' ').toLowerCase().includes(qi));
+  if (!filtIss.length) {
+    const tr = document.createElement('tr'); const td = document.createElement('td');
+    td.colSpan = 7; td.className = 'muted'; td.textContent = 'Không có sự cố crash/BSOD nào trong khoảng thời gian này.';
+    tr.appendChild(td); tbI.appendChild(tr);
+  }
+  for (const r of filtIss) {
     const tr = document.createElement('tr');
     [fmtTime(r.last), (LABELS[r.code]||r.code)+(r.chip_lanes?' ['+r.chip_lanes+']':''), 'v'+r.version+' (Win '+r.build+')',
      [r.model, r.cpu, r.ram].filter(Boolean).join(' · '), r.detail||'--', String(r.n), null].forEach((v, idx) => {
@@ -273,12 +452,13 @@ function render() {
     tbI.appendChild(tr);
   }
 
-  // Chip Bars + Mfg + HW
   const cb = $('chipBars'); cb.replaceChildren();
+  const maxChip = Math.max(1, ...(stats.chip_totals || [0]));
   (stats.chip_totals || [0,0,0,0,0,0,0,0]).forEach((cnt, idx) => {
     const d = document.createElement('div'); d.className = 'chip-box';
     if (cnt > 0) d.style.borderColor = '#f87171';
-    d.innerHTML = `<b style="color:${cnt>0?'#f87171':'#34d399'}">C${idx+1}</b><span class="muted">bit ${idx*8}-${idx*8+7}</span><div style="margin-top:4px;font-weight:700">${cnt} lỗi</div>`;
+    const pct = cnt > 0 ? Math.max(12, Math.round((cnt / maxChip) * 100)) : 0;
+    d.innerHTML = `<b style="color:${cnt>0?'#f87171':'#34d399'}">C${idx+1}</b><span class="muted">bit ${idx*8}-${idx*8+7}</span><div style="margin:6px 0;font-weight:700">${cnt} lỗi</div><div style="height:5px;background:#1e293b;border-radius:4px;overflow:hidden"><div style="width:${pct}%;height:100%;background:${cnt>0?'#f87171':'#34d399'}"></div></div>`;
     cb.appendChild(d);
   });
 
@@ -310,6 +490,205 @@ $('btnCsv').onclick = () => {
   }
   const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'RamTestPro_BaoCao.csv'; a.click();
+};
+
+// ===== CLIENT-SIDE JEDEC SPD LAB (DDR3 / DDR4 / DDR5) =====
+let curSpd = null;
+function crc16Jedec(buf, off, len) {
+  let crc = 0;
+  for (let i = off; i < Math.min(buf.length, off + len); i++) {
+    crc ^= (buf[i] << 8);
+    for (let b = 0; b < 8; b++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) : (crc << 1);
+  }
+  return crc & 0xFFFF;
+}
+function jedecMfg(c, idByte) {
+  const bank = (c & 0x7F) + 1, id = idByte & 0x7F;
+  const map = {
+    '1:44':'Micron Technology','1:45':'SK Hynix (Hyundai)','1:78':'Samsung','1:1':'AMD','1:122':'Infineon',
+    '2:24':'Kingston','2:79':'Transcend','2:122':'Smart Modular','3:30':'Corsair','3:70':'Elpida',
+    '4:11':'Nanya Technology','4:19':'GeIL','4:51':'SpecTek (Micron)','4:67':'Ramaxel',
+    '5:29':'Winbond','5:75':'ADATA','5:77':'G.Skill','5:111':'Team Group',
+    '6:2':'Patriot Memory','6:27':'Crucial Technology','7:50':'PNY','8:122':'Apacer',
+    '9:43':'Lexar','9:109':'Klevv','10:27':'CXMT (ChangXin)','10:69':'Netac','11:38':'KingBank'
+  };
+  return map[bank + ':' + id] || (id ? `JEDEC Bank ${bank} ID 0x${idByte.toString(16).toUpperCase().padStart(2,'0')}` : 'Unknown');
+}
+function asciiTrim(b, off, len) {
+  let s = '';
+  for (let i = off; i < Math.min(b.length, off + len); i++) if (b[i] >= 0x20 && b[i] <= 0x7E) s += String.fromCharCode(b[i]);
+  return s.trim() || '--';
+}
+function bcdDate(y, w) {
+  if ((!y && !w) || (y === 0xFF && w === 0xFF)) return '--';
+  const yy = (y >> 4) * 10 + (y & 15), ww = (w >> 4) * 10 + (w & 15);
+  return `Tuần ${String(ww).padStart(2,'0')} / 20${String(yy).padStart(2,'0')}`;
+}
+function sbyte(v) { return v > 127 ? v - 256 : v; }
+function cyc(ns, tck) { return (tck > 0.05 && ns > 0) ? Math.ceil((ns / tck) - 0.01) : 0; }
+function fmtHex(b) {
+  const lines = ['Offset  00 01 02 03 04 05 06 07  08 09 0A 0B 0C 0D 0E 0F  ASCII', '------  -----------------------------------------------  ----------------'];
+  for (let i = 0; i < b.length; i += 16) {
+    let h = '0x' + i.toString(16).toUpperCase().padStart(3,'0') + '   ', a = '';
+    for (let j = 0; j < 16; j++) {
+      if (j === 8) h += ' ';
+      if (i + j < b.length) {
+        const v = b[i + j];
+        h += v.toString(16).toUpperCase().padStart(2,'0') + ' ';
+        a += (v >= 0x20 && v <= 0x7E) ? String.fromCharCode(v) : '.';
+      } else h += '   ';
+    }
+    lines.push(h + ' ' + a);
+  }
+  return lines.join('\n');
+}
+function decodeSpd(bytes, name) {
+  const b = new Uint8Array(bytes);
+  const res = { name, bytes: b, gen:'Unknown', modType:'Unknown', modMfg:'--', dieMfg:'--', part:'--', serial:'--', date:'--', volt:'--', geom:'--', timing:'--', profile:'JEDEC', crcs:[], warns:[] };
+  if (b.length < 128) { res.warns.push('File < 128 byte, không đúng chuẩn dump SPD.'); return res; }
+  const addCrc = (label, s, l, off) => {
+    if (off + 1 >= b.length || s + l > b.length) return;
+    const stored = b[off] | (b[off + 1] << 8), calc = crc16Jedec(b, s, l);
+    res.crcs.push({ label, s, l, off, stored, calc, ok: stored === calc });
+  };
+  const dt = b[2];
+  if (dt === 0x0C || dt === 0x0E) {
+    res.gen = 'DDR4';
+    res.modType = ({1:'RDIMM',2:'UDIMM',3:'SO-DIMM',4:'LRDIMM',8:'SO-RDIMM'})[b[3] & 15] || 'Module';
+    res.volt = '1.20V';
+    addCrc('Block 0 (0-125)', 0, 126, 126);
+    if (b.length >= 256) addCrc('Block 1 (128-253)', 128, 126, 254);
+    const dens = [0,0,1,2,4,8,16,32][b[4] & 15] || 0;
+    const w = 4 << (b[12] & 7), r = ((b[12] >> 3) & 7) + 1, bus = 8 << (b[13] & 7), ecc = ((b[13] >> 3) & 3) === 1;
+    const gb = dens && w ? (dens / 8) * (bus / w) * r : 0;
+    const chips = w ? (bus / w) * r + (ecc ? (8 / Math.max(4, w)) * r : 0) : 0;
+    res.geom = `${gb} GB (${r}Rx${w} · ${chips} chip ${dens}Gb · Bus ${bus}-bit${ecc ? ' + ECC' : ''})`;
+    const tck = b[18]*0.125 + sbyte(b[125])*0.001, taa = b[24]*0.125 + sbyte(b[123])*0.001;
+    const trcd = b[25]*0.125 + sbyte(b[122])*0.001, trp = b[26]*0.125 + sbyte(b[121])*0.001;
+    const tras = (((b[27]&15)<<8)|b[28])*0.125, trc = (((b[27]&0xF0)<<4)|b[29])*0.125 + sbyte(b[120])*0.001;
+    const trfc = ((b[31]<<8)|b[30])*0.125;
+    if (tck > 0.1) res.timing = `${Math.round(2000/tck)} MT/s · CL${cyc(taa,tck)}-${cyc(trcd,tck)}-${cyc(trp,tck)}-${cyc(tras,tck)} (tRC=${cyc(trc,tck)}, tRFC=${Math.round(trfc)}ns)`;
+    if (tras > 0 && trp > 0 && trc > 0 && trc + 0.25 < tras + trp) res.warns.push(`Linter: tRC (${trc.toFixed(2)}ns) < tRAS + tRP (${(tras+trp).toFixed(2)}ns)`);
+    if (b.length >= 353) {
+      res.modMfg = jedecMfg(b[320], b[321]); res.date = bcdDate(b[323], b[324]);
+      res.serial = [...b.slice(325,329)].map(x=>x.toString(16).toUpperCase().padStart(2,'0')).join('');
+      res.part = asciiTrim(b, 329, 20); res.dieMfg = jedecMfg(b[350], b[351]);
+    }
+    if (b.length >= 388 && b[384] === 0x0C && b[385] === 0x4A) res.profile = `JEDEC + Intel XMP ${(b[387]>>4)&15}.${b[387]&15}`;
+  } else if (dt === 0x12) {
+    res.gen = 'DDR5';
+    res.modType = ({1:'RDIMM',2:'UDIMM',3:'SO-DIMM',4:'LRDIMM',5:'CUDIMM',6:'CSODIMM',11:'CAMM2/Soldered'})[b[3] & 15] || 'DDR5 Module';
+    res.volt = '1.10V (PMIC)';
+    if (b.length >= 512) addCrc('Base Block (0-509)', 0, 510, 510);
+    const dens = [0,4,8,12,16,24,32,48,64][b[4] & 31] || 0;
+    const w = 4 << ((b[6] >> 5) & 7), r = b.length > 234 ? (((b[234] >> 3) & 7) + 1) : 1;
+    const busCh = b.length > 235 ? (8 << (b[235] & 7)) : 32, ch = b.length > 235 ? (1 << ((b[235] >> 5) & 3)) : 2;
+    const gb = dens && w ? (dens / 8) * (busCh / w) * r * ch : 0;
+    res.geom = `${gb} GB (${r}Rx${w} · ${ch}×${busCh}-bit · Die ${dens}Gb)`;
+    const tck = (b[20]|(b[21]<<8))/1000, taa = (b[30]|(b[31]<<8))/1000, trcd = (b[32]|(b[33]<<8))/1000;
+    const trp = (b[34]|(b[35]<<8))/1000, tras = (b[36]|(b[37]<<8))/1000, trc = (b[38]|(b[39]<<8))/1000, trfc = (b[42]|(b[43]<<8));
+    if (tck > 0.1) res.timing = `${Math.round(2000/tck)} MT/s · CL${cyc(taa,tck)}-${cyc(trcd,tck)}-${cyc(trp,tck)}-${cyc(tras,tck)} (tRC=${cyc(trc,tck)}, tRFC=${trfc}ns)`;
+    if (tras > 0 && trp > 0 && trc > 0 && trc + 0.25 < tras + trp) res.warns.push(`Linter: tRC (${trc.toFixed(2)}ns) < tRAS + tRP (${(tras+trp).toFixed(2)}ns)`);
+    if (b.length >= 555) {
+      res.modMfg = jedecMfg(b[512], b[513]); res.date = bcdDate(b[515], b[516]);
+      res.serial = [...b.slice(517,521)].map(x=>x.toString(16).toUpperCase().padStart(2,'0')).join('');
+      res.part = asciiTrim(b, 521, 30); res.dieMfg = jedecMfg(b[552], b[553]);
+    }
+    const prof = ['JEDEC'];
+    if (b.length >= 704 && b[640] === 0x0C && b[641] === 0x4A) { prof.push('Intel XMP 3.0'); addCrc('XMP 3.0 Header', 640, 62, 702); }
+    if ((b.length >= 836 && asciiTrim(b,832,4)==='EXPO') || (b.length >= 644 && asciiTrim(b,640,4)==='EXPO')) prof.push('AMD EXPO');
+    res.profile = prof.join(' + ');
+  } else if (dt === 0x0B) {
+    res.gen = 'DDR3';
+    res.modType = ({1:'RDIMM',2:'UDIMM',3:'SO-DIMM'})[b[3] & 15] || 'DDR3';
+    const clen = (b[0] & 0x80) ? 117 : 126;
+    addCrc(`Block 0 (0-${clen-1})`, 0, clen, 126);
+    res.volt = (b[6] & 2) ? '1.35V (DDR3L)' : '1.50V';
+    const dens = [0,0,1,2,4,8,16][b[4] & 15] || 0, w = 4 << (b[7] & 7), r = ((b[7] >> 3) & 7) + 1, bus = 8 << (b[8] & 7);
+    res.geom = `${dens && w ? (dens/8)*(bus/w)*r : 0} GB (${r}Rx${w} · Bus ${bus}-bit)`;
+    const mtb = b[11] ? b[10]/b[11] : 0.125, tck = b[12]*mtb;
+    if (tck > 0.2) res.timing = `${Math.round(2000/tck)} MT/s · CL${cyc(b[16]*mtb,tck)}-${cyc(b[18]*mtb,tck)}-${cyc(b[20]*mtb,tck)}`;
+    if (b.length >= 150) { res.modMfg = jedecMfg(b[117],b[118]); res.date = bcdDate(b[120],b[121]); res.part = asciiTrim(b,128,18); res.dieMfg = jedecMfg(b[148],b[149]); }
+  } else {
+    res.gen = `Unknown (Byte2=0x${dt.toString(16).toUpperCase().padStart(2,'0')})`;
+    res.warns.push('Byte 2 không khớp chuẩn JEDEC DDR3/DDR4/DDR5 — nghi EEPROM SPD corrupt!');
+    addCrc('Block 0 (0-125)', 0, 126, 126);
+  }
+  res.allOk = res.crcs.length > 0 && res.crcs.every(c => c.ok);
+  if (!res.allOk) res.warns.unshift('SAI CRC-16 JEDEC — EEPROM bị lỗi checksum! Bấm "Sửa CRC-16 & Tải .bin sạch" hoặc nạp từ thanh mẫu cùng Part Number.');
+  return res;
+}
+function renderSpd(r) {
+  curSpd = r;
+  $('spdTitle').textContent = `SPD: ${r.name} (${r.bytes.length} byte · ${r.gen} ${r.modType})`;
+  const crcTxt = r.crcs.map(c => `${c.label}: ${c.ok ? 'OK' : 'SAI'} (0x${c.stored.toString(16).toUpperCase().padStart(4,'0')}${c.ok?'':' → đúng 0x'+c.calc.toString(16).toUpperCase().padStart(4,'0')})`).join(' | ') || '--';
+  const rows = [
+    ['Thế hệ / Dạng', `${r.gen} — ${r.modType} (${r.volt})`],
+    ['Hãng Module', r.modMfg], ['Hãng Die Chip', r.dieMfg], ['Part Number', r.part],
+    ['Serial / Ngày SX', `${r.serial} · ${r.date}`], ['Cấu trúc chip', r.geom],
+    ['Timing JEDEC', r.timing], ['Profile OC', r.profile], ['CRC-16', crcTxt]
+  ];
+  const tb = $('tbSpd'); tb.replaceChildren();
+  for (const [k, v] of rows) {
+    const tr = document.createElement('tr');
+    const td1 = document.createElement('td'); td1.style.color = '#94a3b8'; td1.textContent = k;
+    const td2 = document.createElement('td'); td2.style.fontWeight = (k === 'Hãng Die Chip' || k === 'Part Number') ? '700' : '500';
+    if (k === 'CRC-16') td2.style.color = r.allOk ? '#34d399' : '#f87171';
+    td2.textContent = v; tr.append(td1, td2); tb.appendChild(tr);
+  }
+  const al = $('spdAlert'); al.hidden = false;
+  if (r.allOk && !r.warns.length) { al.className = 'alert-box alert-ok'; al.textContent = '✓ SPD / Firmware HOÀN HẢO — Toàn bộ CRC-16 khớp chuẩn JEDEC & đạt Timing Linter.'; }
+  else { al.className = 'alert-box ' + (r.allOk ? 'alert-warn' : 'alert-err'); al.textContent = r.warns.map(w => '⚠ ' + w).join(' | '); }
+  $('hexTitle').textContent = 'Hex Dump (' + r.bytes.length + ' byte)';
+  $('spdHex').textContent = fmtHex(r.bytes);
+  $('btnSpdFix').disabled = r.allOk || !r.crcs.length;
+}
+$('spdDrop').onclick = () => $('spdFile').click();
+$('spdDrop').ondragover = e => { e.preventDefault(); $('spdDrop').classList.add('drag'); };
+$('spdDrop').ondragleave = () => $('spdDrop').classList.remove('drag');
+$('spdDrop').ondrop = async e => { e.preventDefault(); $('spdDrop').classList.remove('drag'); const f = e.dataTransfer.files[0]; if (f) renderSpd(decodeSpd(await f.arrayBuffer(), f.name)); };
+$('spdFile').onchange = async e => { const f = e.target.files[0]; if (f) renderSpd(decodeSpd(await f.arrayBuffer(), f.name)); };
+$('btnSpdSample').onclick = () => {
+  const b = new Uint8Array(512);
+  b[0]=0x23;b[1]=0x12;b[2]=0x0C;b[3]=0x02;b[4]=0x85;b[11]=0x03;b[12]=0x09;b[13]=0x03;b[18]=0x05;
+  b[24]=0x6E;b[25]=0x6E;b[26]=0x6E;b[27]=0x11;b[28]=0x00;b[29]=0x6E;b[30]=0xF0;b[31]=0x0A;
+  b[320]=0x01;b[321]=0x98;b[323]=0x25;b[324]=0x18;b[325]=0x4A;b[326]=0x7C;b[327]=0x91;b[328]=0xE2;
+  const pn = 'KF432C16BB1/16      '; for (let i=0;i<pn.length;i++) b[329+i]=pn.charCodeAt(i);
+  b[350]=0x80;b[351]=0xAD;b[384]=0x0C;b[385]=0x4A;b[387]=0x20;
+  const c0=crc16Jedec(b,0,126), c1=crc16Jedec(b,128,126);
+  b[126]=(c0&0xFF)^0xFF; b[127]=(c0>>8)&0xFF; b[254]=c1&0xFF; b[255]=(c1>>8)&0xFF;
+  renderSpd(decodeSpd(b, 'Mau_DDR4_3200_16GB_LoiCRC.bin'));
+};
+$('btnSpdFix').onclick = () => {
+  if (!curSpd) return;
+  const fixed = new Uint8Array(curSpd.bytes);
+  for (const c of curSpd.crcs) {
+    if (!c.ok) { const v = crc16Jedec(fixed, c.s, c.l); fixed[c.off] = v & 0xFF; fixed[c.off + 1] = (v >> 8) & 0xFF; }
+  }
+  const base = curSpd.name.replace(/\.[^.]+$/, '');
+  const blob = new Blob([fixed], { type: 'application/octet-stream' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = base + '_CRC_FIXED.bin'; a.click();
+  renderSpd(decodeSpd(fixed, base + '_CRC_FIXED.bin'));
+};
+let diffA = null;
+$('btnSpdDiff').onclick = () => { diffA = null; $('spdDiffA').value = ''; $('spdDiffA').click(); };
+$('spdDiffA').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  diffA = { name: f.name, buf: new Uint8Array(await f.arrayBuffer()) };
+  $('spdDiffB').value = ''; $('spdDiffB').click();
+};
+$('spdDiffB').onchange = async e => {
+  const f = e.target.files[0]; if (!f || !diffA) return;
+  const b2 = new Uint8Array(await f.arrayBuffer()), b1 = diffA.buf;
+  renderSpd(decodeSpd(b2, f.name));
+  const diffs = [];
+  for (let i = 0; i < Math.min(b1.length, b2.length); i++) if (b1[i] !== b2[i]) diffs.push([i, b1[i], b2[i]]);
+  $('hexTitle').textContent = `So sánh Byte Diff: ${diffA.name} vs ${f.name} (${diffs.length} byte lệch)`;
+  const out = [`Offset  Mẫu sống -> Thanh lỗi  XOR`, `------  ---------------------  ----`];
+  for (const [off, v1, v2] of diffs.slice(0, 200))
+    out.push(`0x${off.toString(16).toUpperCase().padStart(3,'0')}     0x${v1.toString(16).toUpperCase().padStart(2,'0')}   ->   0x${v2.toString(16).toUpperCase().padStart(2,'0')}    0x${(v1^v2).toString(16).toUpperCase().padStart(2,'0')}`);
+  if (!diffs.length) out.push('✓ Hai file giống hệt nhau 100% (0 byte lệch).');
+  $('spdHex').textContent = out.join('\n');
 };
 
 $('reload').onclick = load; $('days').onchange = load;

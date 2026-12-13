@@ -82,14 +82,15 @@ namespace RamTestPro
             }, false).GetAwaiter().GetResult();
             Console.WriteLine("Share PASS Report: {0} | Code={1} | Url={2}", resPass.Success ? "PASS" : "FAIL", resPass.Code, resPass.Url);
 
-            // 2) Upload a simulated FAIL report (Chip C1 fault with detailed XOR error addresses + BadMemoryList)
+            // 2) Upload a simulated FAIL report (Chip C1 fault + decoded SPD Dump + XOR error addresses + BadMemoryList)
             engine.InjectDemoScenario(0);
             var diagFail = engine.AnalyzeErrors(new WheaErrorSummary(), sticks.Count);
+            var demoSpd = SpdAnalyzer.DecodeBytes(SpdAnalyzer.CreateSampleDdr4Spd(true), "Kingston_DDR4_3200_LoiCRC.bin");
             var resFail = DiagnosticsReporter.UploadFullReportAsync(new FullReportContext
             {
                 CaseId = "TP-DEMO-FAIL-C1",
                 RunStatus = "FAIL",
-                ModeName = "∞ Không giới hạn · 22 bài (Demo C1)",
+                ModeName = "∞ Không giới hạn · 22 bài (Demo C1 + SPD)",
                 Machine = machine,
                 Memory = memAfter,
                 Sticks = sticks,
@@ -104,7 +105,8 @@ namespace RamTestPro
                 ReclaimedMB = reclaimed,
                 AvgSpeedMBps = engine.LastAverageSpeedMBps > 0 ? engine.LastAverageSpeedMBps : 14800.0,
                 DurationSeconds = 42.0,
-                UsedAwe = true
+                UsedAwe = true,
+                SpdDump = demoSpd
             }, false).GetAwaiter().GetResult();
             Console.WriteLine("Share FAIL Report: {0} | Code={1} | Url={2}", resFail.Success ? "PASS" : "FAIL", resFail.Code, resFail.Url);
 
@@ -159,12 +161,23 @@ namespace RamTestPro
             var diag = engine.AnalyzeErrors(whea, sticks.Count);
             Console.WriteLine(diag.Verdict);
 
+            // Verify SPD JEDEC Decoder + CRC-16 Repair + Diff
+            byte[] badSpd = SpdAnalyzer.CreateSampleDdr4Spd(true);
+            var badDec = SpdAnalyzer.DecodeBytes(badSpd, "sample_bad.bin");
+            int fixedBlocks;
+            byte[] fixedSpd = SpdAnalyzer.BuildCrcRepairedBytes(badDec, out fixedBlocks);
+            var goodDec = SpdAnalyzer.DecodeBytes(fixedSpd, "sample_fixed.bin");
+            var spdDiffs = SpdAnalyzer.DiffSpdBytes(fixedSpd, badSpd);
+            bool spdOk = badDec.ValidFile && !badDec.AllCrcValid && fixedBlocks == 1 && goodDec.AllCrcValid
+                && goodDec.CapacityMB == 16384 && goodDec.SpeedMTs == 3200 && spdDiffs.Count == 1;
+            Console.WriteLine("SPD Lab Self-Test: {0} ({1}, {2}, Die={3}, Diff={4}B)", spdOk ? "PASS" : "FAIL", goodDec.GeometrySummary, goodDec.TimingSummary, goodDec.DieManufacturer, spdDiffs.Count);
+
             string report = RamTestEngine.ExportHtmlReport(
                 AppDomain.CurrentDomain.BaseDirectory, machine, mem, sticks, diag, whea,
                 engine.Errors, engine.PatternResults, bench, latPts,
-                64, DateTime.Now - start, engine.LastAverageSpeedMBps, engine.LastRunUsedAwe);
+                64, DateTime.Now - start, engine.LastAverageSpeedMBps, engine.LastRunUsedAwe, "", 0, null, goodDec);
             Console.WriteLine("FULL HTML Report ({0} tests): {1}", engine.PatternResults.Count, report);
-            return ok && nativeOk && diag.TotalErrors == 0 && engine.PatternResults.Count == 22 && latPts.Count >= 6 ? 0 : 1;
+            return ok && nativeOk && spdOk && diag.TotalErrors == 0 && engine.PatternResults.Count == 22 && latPts.Count >= 6 ? 0 : 1;
         }
     }
 }

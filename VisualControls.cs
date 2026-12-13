@@ -74,6 +74,7 @@ namespace RamTestPro
         public int CornerRadius { get; set; }
         public Color BorderColor { get; set; }
         public Color FillColor { get; set; }
+        public Color AccentBarColor { get; set; }
 
         public RoundedCard()
         {
@@ -81,6 +82,7 @@ namespace RamTestPro
             CornerRadius = 12;
             BorderColor = Theme.CardBorder;
             FillColor = Theme.CardBg;
+            AccentBarColor = Color.Empty;
             BackColor = Color.Transparent;
             Padding = new Padding(14);
         }
@@ -94,6 +96,14 @@ namespace RamTestPro
             using (var pen = new Pen(BorderColor, 1f))
             {
                 e.Graphics.FillPath(fill, path);
+                if (AccentBarColor != Color.Empty)
+                {
+                    var oldClip = e.Graphics.Clip;
+                    e.Graphics.SetClip(path);
+                    using (var ab = new SolidBrush(AccentBarColor))
+                        e.Graphics.FillRectangle(ab, 0, 0, Width, 3);
+                    e.Graphics.Clip = oldClip;
+                }
                 e.Graphics.DrawPath(pen, path);
             }
             base.OnPaint(e);

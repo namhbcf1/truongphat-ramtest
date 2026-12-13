@@ -1457,7 +1457,8 @@ namespace RamTestPro
             bool usedAwe,
             string caseId = "",
             long reclaimedMB = 0,
-            TestHistoryEntry previousRun = null)
+            TestHistoryEntry previousRun = null,
+            SpdDecodeResult spdDump = null)
         {
             string safeCase = string.IsNullOrWhiteSpace(caseId) ? "" : ("_" + System.Text.RegularExpressions.Regex.Replace(caseId.Trim(), @"[^a-zA-Z0-9_-]", ""));
             string fileName = string.Format("BaoCao_RAM{0}_{1:yyyyMMdd_HHmmss}.html", safeCase, DateTime.Now);
@@ -1564,18 +1565,31 @@ namespace RamTestPro
             }
             sb.AppendLine("</div>");
 
-            // SPD / Firmware Integrity Card
+            // SPD / Firmware Integrity + Optional Deep Dump Card
             var spdWarns = HardwareInfo.CheckSmbiosSpdIntegrity(mem, sticks);
-            sb.AppendLine("<div class='card'><h2>Kiểm tra SPD / Firmware RAM (SMBIOS Integrity)</h2>");
+            sb.AppendLine("<div class='card'><h2>Kiểm tra SPD / Firmware RAM (SMBIOS Integrity &amp; JEDEC Dump)</h2>");
             if (spdWarns.Count > 0)
             {
                 foreach (var w in spdWarns)
                     sb.AppendLine("<p class='warn'>⚠ " + System.Net.WebUtility.HtmlEncode(w) + "</p>");
-                sb.AppendLine("<p style='color:#94a3b8'>💡 <b>Hướng dẫn nạp lại SPD/FW khi lỗi:</b> Dùng mạch nạp SPD ngoài (đế nạp DDR4/DDR5, RT809H hoặc CH341A + đế chuyển), đọc file <code>.bin</code> từ thanh RAM <b>cùng mã Part Number</b> còn sống rồi nạp sang thanh lỗi (hoặc thay chip EEPROM mới nếu bị khóa ghi PSWP).</p>");
+                sb.AppendLine("<p style='color:#94a3b8'>💡 <b>Hướng dẫn nạp lại SPD/FW khi lỗi:</b> Dùng mạch nạp SPD ngoài (Arduino SPD-Reader-Writer, RT809H hoặc CH341A + đế chuyển), đọc file <code>.bin</code> từ thanh RAM <b>cùng mã Part Number</b> còn sống rồi nạp sang thanh lỗi (hoặc thay chip EEPROM mới nếu bị khóa ghi PSWP).</p>");
             }
             else
             {
                 sb.AppendLine("<p class='ok'>✓ SPD / SMBIOS bình thường — Đọc đủ thông số thanh RAM, không phát hiện lệch dung lượng hay tốc độ 0 MT/s.</p>");
+            }
+            if (spdDump != null && spdDump.ValidFile)
+            {
+                sb.AppendLine("<h3>Phân tích chuyên sâu file Dump SPD (" + System.Net.WebUtility.HtmlEncode(spdDump.FileName) + ")</h3>");
+                sb.AppendLine("<table><tr><th>Chuẩn / Dạng</th><th>Hãng Module</th><th>Hãng Die Chip</th><th>Part Number</th><th>Cấu trúc (Geometry)</th><th>Timing JEDEC</th><th>Profile</th><th>CRC-16</th></tr>");
+                sb.AppendLine(string.Format("<tr><td><b>{0} {1}</b> ({2})</td><td>{3}</td><td><b>{4}</b></td><td><code>{5}</code></td><td>{6}</td><td>{7}</td><td>{8}</td><td class='{9}'>{10}</td></tr></table>",
+                    System.Net.WebUtility.HtmlEncode(spdDump.DramGeneration), System.Net.WebUtility.HtmlEncode(spdDump.ModuleType), System.Net.WebUtility.HtmlEncode(spdDump.VoltageText),
+                    System.Net.WebUtility.HtmlEncode(spdDump.ModuleManufacturer), System.Net.WebUtility.HtmlEncode(spdDump.DieManufacturer),
+                    System.Net.WebUtility.HtmlEncode(spdDump.PartNumber), System.Net.WebUtility.HtmlEncode(spdDump.GeometrySummary),
+                    System.Net.WebUtility.HtmlEncode(spdDump.TimingSummary), System.Net.WebUtility.HtmlEncode(spdDump.ProfileSummary),
+                    spdDump.AllCrcValid ? "ok" : "err", System.Net.WebUtility.HtmlEncode(spdDump.CrcSummaryText)));
+                foreach (var lw in spdDump.LinterWarnings)
+                    sb.AppendLine("<p class='warn'>⚠ [Linter] " + System.Net.WebUtility.HtmlEncode(lw) + "</p>");
             }
             sb.AppendLine("</div>");
 

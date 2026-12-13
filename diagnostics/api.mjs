@@ -104,6 +104,7 @@ function renderPublicReportPage(row, relatedRuns = []) {
   const recs = Array.isArray(p.recommendations) ? p.recommendations : [];
   const details = Array.isArray(p.details) ? p.details : [];
   const spdWarns = Array.isArray(p.spd_warnings) ? p.spd_warnings : [];
+  const spdDump = p.spd_dump && typeof p.spd_dump === 'object' ? p.spd_dump : null;
   const wheaMsgs = Array.isArray(p.whea_messages) ? p.whea_messages : [];
   const bench = p.bench || {};
   const lat = Array.isArray(p.latency) ? p.latency : [];
@@ -180,11 +181,21 @@ function renderPublicReportPage(row, relatedRuns = []) {
         .join('')}</table>`
     : '<p class="muted">Không đọc được bảng SMBIOS Type 17.</p>';
 
-  const spdHtml = `<div class="card"><h2>Kiểm tra SPD / Firmware RAM (SMBIOS Integrity)</h2>${
+  const spdDumpHtml = spdDump
+    ? `<h3 style="color:#7dd3fc;margin:14px 0 6px;font-size:14px">Phân tích chuyên sâu file Dump SPD (<code>${esc(spdDump.file || 'dump.bin')}</code>)</h3>
+      <div class="tbl-wrap"><table><tr><th>Chuẩn / Dạng</th><th>Hãng Module</th><th>Hãng Die Chip</th><th>Part Number</th><th>Cấu trúc (Geometry)</th><th>Timing JEDEC</th><th>Profile</th><th>CRC-16</th></tr>
+      <tr><td><b>${esc(spdDump.gen)} ${esc(spdDump.mod_type)}</b> (${esc(spdDump.volt)})</td><td>${esc(spdDump.mod_mfg)}</td><td><b>${esc(spdDump.die_mfg)}</b></td><td><code>${esc(spdDump.part)}</code></td><td>${esc(spdDump.geom)}</td><td>${esc(spdDump.timing)}</td><td>${esc(spdDump.profile)}</td><td class="${spdDump.crc_ok ? 'ok' : 'err'}">${esc(spdDump.crc_text)}</td></tr></table></div>` +
+      (Array.isArray(spdDump.linter) && spdDump.linter.length ? spdDump.linter.map(w => `<p class="warn">⚠ [Linter] ${esc(w)}</p>`).join('') : '')
+    : '';
+
+  const spdHtml = `<div class="card"><h2>Kiểm tra SPD / Firmware RAM (SMBIOS Integrity &amp; JEDEC Dump)</h2>${
     spdWarns.length
-      ? spdWarns.map(w => `<p class="warn">⚠ ${esc(w)}</p>`).join('') +
-        `<p class="muted">💡 <b>Hướng dẫn nạp lại SPD/FW khi lỗi:</b> Dùng mạch nạp SPD ngoài (đế nạp DDR4/DDR5, RT809H hoặc CH341A + đế chuyển), đọc file <code>.bin</code> từ thanh RAM <b>cùng mã Part Number</b> còn sống rồi nạp sang thanh lỗi (hoặc thay chip EEPROM mới nếu bị khóa ghi PSWP).</p>`
+      ? spdWarns.map(w => `<p class="warn">⚠ ${esc(w)}</p>`).join('')
       : `<p class="ok">✓ SPD / SMBIOS bình thường — Đọc đủ thông số thanh RAM, không phát hiện lệch dung lượng hay tốc độ 0 MT/s.</p>`
+  }${spdDumpHtml}${
+    (spdWarns.length || (spdDump && !spdDump.crc_ok))
+      ? `<p class="muted" style="margin-top:10px">💡 <b>Hướng dẫn nạp lại SPD/FW khi lỗi:</b> Dùng mạch nạp SPD ngoài (Arduino <a href="https://github.com/1a2m3/SPD-Reader-Writer" target="_blank">SPD-Reader-Writer</a>, RT809H hoặc CH341A + đế chuyển), sửa CRC-16 trực tiếp trong <a href="/">SPD/FW Lab</a> hoặc đọc file <code>.bin</code> từ thanh RAM <b>cùng mã Part Number</b> còn sống rồi nạp sang (thay chip EEPROM mới nếu bị khóa ghi PSWP).</p>`
+      : ''
   }</div>`;
 
   const wheaHtml = `<div class="card"><h2>Nhật ký phần cứng Windows (WHEA-Logger / ECC)</h2>${
@@ -220,30 +231,40 @@ function renderPublicReportPage(row, relatedRuns = []) {
   return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Báo cáo RAM ${esc(row.share_code)} · RamTest Pro</title>
   <style>
-  *{box-sizing:border-box}body{margin:0;background:#0b1120;color:#e2e8f0;font:14px/1.55 "Segoe UI",system-ui,sans-serif;padding:18px}
-  .wrap{max-width:1040px;margin:auto}.card{background:#172136;border:1px solid #2a3958;border-radius:12px;padding:18px;margin-bottom:14px}
-  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:14px}
-  .kpi{background:#0f172a;border:1px solid #2a3958;border-radius:10px;padding:12px}.kpi small{color:#94a3b8;display:block;font-size:11px;text-transform:uppercase}.kpi b{font-size:20px;color:#38bdf8}
-  h1,h2{color:#38bdf8;margin:0 0 10px}h1{font-size:22px}h2{font-size:16px}
-  table{width:100%;border-collapse:collapse;margin-top:6px}th,td{border:1px solid #2a3958;padding:7px 9px;text-align:left;font-size:12.5px}th{background:#0f172a;color:#94a3b8}
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(ellipse 80% 300px at 50% -60px,rgba(56,189,248,.12),transparent 70%),#070c17;color:#f1f5f9;font:14px/1.55 "Segoe UI",system-ui,sans-serif;padding:20px}
+  .wrap{max-width:1080px;margin:auto}
+  .hero{background:#131e33;border:1px solid #243554;border-radius:14px;padding:18px 20px;margin-bottom:16px;display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+  .card{background:#131e33;border:1px solid #243554;border-radius:14px;padding:18px 20px;margin-bottom:14px;box-shadow:0 6px 20px rgba(0,0,0,.2)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:12px;margin-bottom:16px}
+  .kpi{background:#0f172a;border:1px solid #243554;border-radius:12px;padding:14px;position:relative;overflow:hidden}
+  .kpi::before{content:"";position:absolute;top:0;left:0;right:0;height:3px;background:var(--accent,#38bdf8)}
+  .kpi small{color:#94a3b8;display:block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}.kpi b{display:block;font-size:21px;color:#38bdf8;margin:3px 0}
+  h1,h2{color:#38bdf8;margin:0 0 10px}h1{font-size:21px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}h2{font-size:16px}
+  table{width:100%;border-collapse:collapse;margin-top:6px}th,td{border:1px solid #223352;padding:8px 10px;text-align:left;font-size:12.5px}th{background:#0f172a;color:#94a3b8;font-size:11.5px;text-transform:uppercase}
   .tbl-wrap{overflow-x:auto}.ok{color:#34d399;font-weight:bold}.err{color:#f87171;font-weight:bold}.warn{color:#fbbf24;font-weight:bold}.muted{color:#94a3b8}
-  pre{background:#0f172a;border:1px solid #2a3958;padding:12px;border-radius:8px;overflow:auto;color:#34d399;font-size:12px}
-  a{color:#38bdf8;text-decoration:none;font-weight:600}code{color:#7dd3fc}
-  .actions{float:right;display:flex;gap:8px}.btn{background:#38bdf8;color:#0b1120;border:none;padding:8px 14px;border-radius:8px;font-weight:700;cursor:pointer;font-size:13px}.btn.sec{background:#334155;color:#fff}
-  @media print{.actions{display:none}body{background:#fff;color:#000}.card,.kpi,pre{background:#fff;border-color:#ccc;color:#000}th{background:#f1f5f9;color:#000}}
+  .pill{padding:3px 10px;border-radius:999px;font-size:12px;font-weight:800}.pill.ok{background:rgba(16,185,129,.16);border:1px solid rgba(52,211,153,.4)}.pill.err{background:rgba(239,68,68,.18);border:1px solid rgba(248,113,113,.45)}
+  pre{background:#0f172a;border:1px solid #243554;padding:12px;border-radius:9px;overflow:auto;color:#34d399;font-size:12px}
+  a{color:#38bdf8;text-decoration:none;font-weight:600}code{color:#7dd3fc;background:rgba(15,23,42,.85);padding:1px 5px;border-radius:4px}
+  .actions{display:flex;gap:8px;flex-wrap:wrap}.btn{background:linear-gradient(135deg,#0284c7,#38bdf8);color:#071120;border:none;padding:8px 14px;border-radius:9px;font-weight:700;cursor:pointer;font-size:13px}.btn.sec{background:#1e293b;border:1px solid #334155;color:#f1f5f9}
+  @media print{.actions{display:none}body{background:#fff;color:#000}.hero,.card,.kpi,pre{background:#fff;border-color:#ccc;color:#000;box-shadow:none}th{background:#f1f5f9;color:#000}}
   </style></head><body><div class="wrap">
-  <div class="actions">
-    <button class="btn sec" onclick="const b=new Blob([document.documentElement.outerHTML],{type:'text/html'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='BaoCao_RAM_${esc(row.share_code)}.html';a.click()">⬇ Tải HTML</button>
-    <button class="btn sec" onclick="navigator.clipboard&&navigator.clipboard.writeText(location.href);this.textContent='Đã copy!'">Copy Link</button>
-    <button class="btn" onclick="window.print()">In / Lưu PDF</button>
+  <div class="hero">
+    <div>
+      <h1>Báo cáo chẩn đoán RAM · <code>${esc(row.share_code)}</code> <span class="pill ${row.total_errors === 0 ? 'ok' : 'err'}">${esc(statusTag)}</span></h1>
+      <div class="muted">${row.case_id ? 'Mã ca: <b>' + esc(row.case_id) + '</b> · ' : ''}Máy: <b>${esc(row.model)}</b> · CPU: <b>${esc(row.cpu)}</b> · ${esc(row.os)} · ${dt} · v${esc(row.version)}</div>
+    </div>
+    <div class="actions">
+      <button class="btn sec" onclick="const b=new Blob([document.documentElement.outerHTML],{type:'text/html'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='BaoCao_RAM_${esc(row.share_code)}.html';a.click()">⬇ Tải HTML</button>
+      <button class="btn sec" onclick="navigator.clipboard&&navigator.clipboard.writeText(location.href);this.textContent='Đã copy!'">Copy Link</button>
+      <button class="btn" onclick="window.print()">In / Lưu PDF</button>
+    </div>
   </div>
-  <h1>Báo cáo chẩn đoán RAM · <code>${esc(row.share_code)}</code> <span class="${row.total_errors === 0 ? 'ok' : 'err'}" style="font-size:15px">[${esc(statusTag)}]</span></h1>
-  <p class="muted">${row.case_id ? 'Mã ca: <b>' + esc(row.case_id) + '</b> · ' : ''}Máy: <b>${esc(row.model)}</b> · CPU: <b>${esc(row.cpu)}</b> · ${esc(row.os)} · ${dt} · v${esc(row.version)}</p>
   <div class="grid">
-    <div class="kpi"><small>Điểm sức khỏe RAM</small><b style="color:${scoreColor}">${row.health_score} / 100</b><small>${esc(p.mode || 'MAX 100%')}</small></div>
-    <div class="kpi"><small>Độ phủ RAM vật lý</small><b>${row.tested_mb} MB (${Number(row.coverage_pct || 0).toFixed(0)}%)</b><small>Tổng ${Number(row.total_gb || 0).toFixed(1)} GB${p.reclaimed_mb > 0 ? ' · Dọn +' + p.reclaimed_mb + ' MB' : ''}</small></div>
-    <div class="kpi"><small>Tốc độ TB / Thời lượng</small><b>${Number(p.avg_speed || 0).toFixed(0)} MB/s</b><small>Thời gian: ${fmtDur(p.duration_sec)}</small></div>
-    <div class="kpi"><small>Tổng lỗi / WHEA-ECC</small><b style="color:${row.total_errors + row.whea_errors === 0 ? '#34d399' : '#f87171'}">${row.total_errors} / ${row.whea_errors}</b><small>${p.cache_bypass ? 'AVX2/MOVNTI+CLFLUSH' : 'Managed'} · ${p.awe_active ? 'AWE Physical' : 'VirtualAlloc'}</small></div>
+    <div class="kpi" style="--accent:${scoreColor}"><small>Điểm sức khỏe RAM</small><b style="color:${scoreColor}">${row.health_score} / 100</b><small>${esc(p.mode || 'MAX 100%')}</small></div>
+    <div class="kpi" style="--accent:#38bdf8"><small>Độ phủ RAM vật lý</small><b>${row.tested_mb} MB (${Number(row.coverage_pct || 0).toFixed(0)}%)</b><small>Tổng ${Number(row.total_gb || 0).toFixed(1)} GB${p.reclaimed_mb > 0 ? ' · Dọn +' + p.reclaimed_mb + ' MB' : ''}</small></div>
+    <div class="kpi" style="--accent:#818cf8"><small>Tốc độ TB / Thời lượng</small><b style="color:#818cf8">${Number(p.avg_speed || 0).toFixed(0)} MB/s</b><small>Thời gian: ${fmtDur(p.duration_sec)}</small></div>
+    <div class="kpi" style="--accent:${row.total_errors + row.whea_errors === 0 ? '#34d399' : '#f87171'}"><small>Tổng lỗi / WHEA-ECC</small><b style="color:${row.total_errors + row.whea_errors === 0 ? '#34d399' : '#f87171'}">${row.total_errors} / ${row.whea_errors}</b><small>${p.cache_bypass ? 'AVX2/MOVNTI+CLFLUSH' : 'Managed'} · ${p.awe_active ? 'AWE Physical' : 'VirtualAlloc'}</small></div>
   </div>
   <div class="card">
     <h2>1. Kết luận, Định vị thanh/chip lỗi &amp; Khuyến nghị</h2>
@@ -285,7 +306,7 @@ export async function handle(req, env, page) {
 
   if (req.method === 'GET' && path === '/v1/config') {
     return Response.json(
-      { latest_version: '2.0.1', notice: '', telemetry_enabled: true },
+      { latest_version: '2.1.0', notice: '', telemetry_enabled: true },
       { headers: HEADERS }
     );
   }
@@ -357,7 +378,7 @@ export async function handle(req, env, page) {
       .bind(
         shareCode,
         String(body.case_id || '').slice(0, 64),
-        String(body.version || '2.0.1').slice(0, 24),
+        String(body.version || '2.1.0').slice(0, 24),
         String(body.model || 'Windows PC').slice(0, 64),
         String(body.cpu || '').slice(0, 80),
         String(body.os || '').slice(0, 64),
@@ -444,7 +465,7 @@ export async function handle(req, env, page) {
       }
       const patList = Array.isArray(p.patterns) ? p.patterns : [];
       const patPass = patList.filter(x => !x.err).length;
-      const spdWarnCount = Array.isArray(p.spd_warnings) ? p.spd_warnings.length : 0;
+      const spdWarnCount = (Array.isArray(p.spd_warnings) ? p.spd_warnings.length : 0) + (p.spd_dump && p.spd_dump.crc_ok === false ? 1 : 0);
       return {
         share_code: r.share_code,
         case_id: r.case_id,

@@ -39,6 +39,7 @@ namespace RamTestPro
         public double AvgSpeedMBps;
         public double DurationSeconds;
         public bool UsedAwe;
+        public SpdDecodeResult SpdDump;
     }
 
     /// <summary>
@@ -52,7 +53,7 @@ namespace RamTestPro
         public const string CollectorUrl = BaseUrl + "/v1/events";
         public const string ReportsUrl = BaseUrl + "/v1/reports";
         public const string DashboardUrl = BaseUrl + "/";
-        public const string AppVersion = "2.0.1";
+        public const string AppVersion = "2.1.0";
 
         private static int _osBuild = 0;
         private static string _model;
@@ -420,6 +421,33 @@ namespace RamTestPro
                 }
                 sb.Append("],");
 
+                // Optional deep SPD dump analysis from SPD Lab
+                if (ctx.SpdDump != null && ctx.SpdDump.ValidFile)
+                {
+                    var sd = ctx.SpdDump;
+                    sb.AppendFormat(inv, "\"spd_dump\":{{\"file\":\"{0}\",\"gen\":\"{1}\",\"mod_type\":\"{2}\",\"mod_mfg\":\"{3}\",\"die_mfg\":\"{4}\",\"part\":\"{5}\",\"serial\":\"{6}\",\"date\":\"{7}\",\"volt\":\"{8}\",\"geom\":\"{9}\",\"timing\":\"{10}\",\"profile\":\"{11}\",\"crc_ok\":{12},\"crc_text\":\"{13}\",\"linter\":[",
+                        JsonEscape(CleanText(sd.FileName, 64, "")),
+                        JsonEscape(sd.DramGeneration),
+                        JsonEscape(sd.ModuleType),
+                        JsonEscape(sd.ModuleManufacturer),
+                        JsonEscape(sd.DieManufacturer),
+                        JsonEscape(sd.PartNumber),
+                        JsonEscape(sd.SerialNumber),
+                        JsonEscape(sd.ManufacturingDate),
+                        JsonEscape(sd.VoltageText),
+                        JsonEscape(sd.GeometrySummary),
+                        JsonEscape(sd.TimingSummary),
+                        JsonEscape(sd.ProfileSummary),
+                        sd.AllCrcValid ? "true" : "false",
+                        JsonEscape(CleanText(sd.CrcSummaryText, 240, "")));
+                    for (int i = 0; i < Math.Min(8, sd.LinterWarnings.Count); i++)
+                    {
+                        if (i > 0) sb.Append(",");
+                        sb.AppendFormat("\"{0}\"", JsonEscape(CleanText(sd.LinterWarnings[i], 220, "")));
+                    }
+                    sb.Append("]},");
+                }
+
                 // WHEA messages
                 sb.Append("\"whea_messages\":[");
                 if (ctx.Whea != null && ctx.Whea.RecentMessages != null)
@@ -522,6 +550,10 @@ namespace RamTestPro
         }
     }
 }
+
+
+
+
 
 
 

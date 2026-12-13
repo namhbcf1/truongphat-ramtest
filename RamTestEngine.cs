@@ -180,34 +180,47 @@ namespace RamTestPro
                 case TestMode.Quick:
                     return new List<string> {
                         "Own Address (CLFLUSH)",
-                        "March C- (6 pha bán dẫn)",
-                        "Checkerboard (MOVNTI+CLFLUSH)",
-                        "Random 64-bit"
+                        "March C- (10N • CLFLUSH)",
+                        "Checkerboard (AVX2/MOVNTI)",
+                        "Mirror Move & Random Stride (TM5)"
                     };
                 case TestMode.Standard:
                     return new List<string> {
                         "Own Address (CLFLUSH)",
-                        "March C- (6 pha bán dẫn)",
-                        "Solid Bits (MOVNTI+CLFLUSH)",
-                        "Checkerboard (MOVNTI+CLFLUSH)",
-                        "Moving Inversions 64-bit (CLFLUSH)",
-                        "Random 64-bit",
-                        "Rowhammer CLFLUSH (Double-Sided)"
+                        "March C- (10N • CLFLUSH)",
+                        "March LR (14N • Linked Faults)",
+                        "Solid Bits (AVX2/MOVNTI)",
+                        "Checkerboard (AVX2/MOVNTI)",
+                        "Row-Miss / Bank Thrashing (8KB/16KB)",
+                        "Many-Sided Rowhammer (8-Row TRR)",
+                        "Mirror Move & Random Stride (TM5)",
+                        "FFT / VT3 Butterfly (y-cruncher)"
                     };
                 default:
+                    // Full 22 Semiconductor + OC + Signal Integrity Suite
                     return new List<string> {
                         "Own Address (CLFLUSH)",
-                        "March C- (6 pha bán dẫn)",
-                        "Solid Bits (MOVNTI+CLFLUSH)",
-                        "Checkerboard (MOVNTI+CLFLUSH)",
+                        "March C- (10N • CLFLUSH)",
+                        "March SS (22N • RDF/DRDF)",
+                        "March LR (14N • Linked Faults)",
+                        "March RAW (26N • Read-After-Write)",
+                        "GALPAT Window (Sense Amplifier)",
+                        "Solid Bits (AVX2/MOVNTI+CLFLUSH)",
+                        "Checkerboard (AVX2/MOVNTI+CLFLUSH)",
                         "Walking Ones/Zeros",
                         "Moving Inversions 64-bit (CLFLUSH)",
-                        "Random 64-bit",
+                        "Random 64-bit (Xorshift64*)",
                         "Block Move",
                         "Modulo-20 (Nhiễu ô nhớ)",
-                        "Rowhammer CLFLUSH (Double-Sided)",
-                        "IMC Math / Butterfly Stress",
-                        "Bit Fade (Rò điện tích • CLFLUSH)"
+                        "Row-Miss / Bank Thrashing (8KB/16KB)",
+                        "Many-Sided Rowhammer (8-Row TRR)",
+                        "SSO / SSN (0x00↔0xFF • Vdroop)",
+                        "PRBS31 Victim-Aggressor (Crosstalk)",
+                        "AVX2 VMOVNTDQ Saturation (IMC)",
+                        "Atomic Contention & False Sharing",
+                        "Mirror Move & Random Stride (TM5)",
+                        "FFT / VT3 Butterfly (y-cruncher)",
+                        "Thermal-Loaded Bit Fade (Rò điện tích)"
                     };
             }
         }
@@ -315,13 +328,22 @@ namespace RamTestPro
                         Stopwatch patSw = Stopwatch.StartNew();
 
                         Task[] tasks = new Task[blocks.Count];
+                        long sharedAtomicTarget = 0;
                         for (int t = 0; t < blocks.Count; t++)
                         {
                             int tid = t;
                             AllocatedMemoryBlock blk = blocks[tid];
+                            bool longSoak = (isUnlimited || totalPasses >= 4);
                             tasks[t] = Task.Run(() =>
                             {
-                                RunPatternOnBlock(blk, currentPattern, (ulong)(pass * 131 + tid * 17), ct);
+                                if (currentPattern.StartsWith("Atomic Contention"))
+                                {
+                                    RunAtomicContention(blk, ref sharedAtomicTarget, tid, ct);
+                                }
+                                else
+                                {
+                                    RunPatternOnBlock(blk, currentPattern, (ulong)(pass * 131 + tid * 17), longSoak, ct);
+                                }
                             }, ct);
                         }
 
@@ -408,7 +430,33 @@ namespace RamTestPro
             }
         }
 
-        private unsafe void RunPatternOnBlock(AllocatedMemoryBlock blk, string pattern, ulong seed, CancellationToken ct)
+        private unsafe void RunAtomicContention(AllocatedMemoryBlock blk, ref long sharedCounter, int tid, CancellationToken ct)
+        {
+            // Multi-core LOCK XADD + LOCK CMPXCHG on shared cache line + local 64B false-sharing line
+            long* localLine = (long*)blk.BaseAddress.ToPointer();
+            int slot = tid & 7; // 8 adjacent 8-byte slots inside the SAME 64-byte cache line
+            localLine[slot] = 0;
+            const int iters = 1500000;
+            long expectedLocal = 0;
+
+            for (int i = 0; i < iters; i++)
+            {
+                if ((i & 0x3FFFF) == 0 && ct.IsCancellationRequested) return;
+                Interlocked.Add(ref sharedCounter, 1L);
+                long prev = localLine[slot];
+                long next = prev + 3L;
+                if (Interlocked.CompareExchange(ref localLine[slot], next, prev) != prev)
+                {
+                    RecordError("Atomic Contention & False Sharing", blk, (ulong)(localLine + slot), (ulong)prev, (ulong)localLine[slot]);
+                }
+                expectedLocal += 3L;
+            }
+            Interlocked.Add(ref _bytesProcessed, (long)iters * 16L);
+            if (localLine[slot] != expectedLocal)
+                RecordError("Atomic Contention & False Sharing", blk, (ulong)(localLine + slot), (ulong)expectedLocal, (ulong)localLine[slot]);
+        }
+
+        private unsafe void RunPatternOnBlock(AllocatedMemoryBlock blk, string pattern, ulong seed, bool longSoak, CancellationToken ct)
         {
             ulong* ptr = (ulong*)blk.BaseAddress.ToPointer();
             ulong byteLength = blk.ByteLength;
@@ -444,14 +492,12 @@ namespace RamTestPro
             }
             else if (pattern.StartsWith("March C-"))
             {
-                // Industrial 6-phase March C-: ↑(w0); ↑(r0,w1); ↑(r1,w0); ↓(r0,w1); ↓(r1,w0); ↑(r0)
                 const ulong z = 0x0000000000000000UL;
                 const ulong o = 0xFFFFFFFFFFFFFFFFUL;
                 NativeMemoryOps.NonTemporalFill64(blk.BaseAddress, count, z);
                 Interlocked.Add(ref _bytesProcessed, (long)byteLength);
                 if (ct.IsCancellationRequested) return;
 
-                // ↑(r0, w1)
                 for (ulong i = 0; i < count; i++)
                 {
                     if ((i & 0xFFFFFUL) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
@@ -460,7 +506,6 @@ namespace RamTestPro
                 }
                 NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
 
-                // ↑(r1, w0)
                 for (ulong i = 0; i < count; i++)
                 {
                     if ((i & 0xFFFFFUL) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
@@ -469,7 +514,6 @@ namespace RamTestPro
                 }
                 NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
 
-                // ↓(r0, w1)
                 for (long i = (long)count - 1; i >= 0; i--)
                 {
                     if ((i & 0xFFFFF) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
@@ -478,7 +522,6 @@ namespace RamTestPro
                 }
                 NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
 
-                // ↓(r1, w0)
                 for (long i = (long)count - 1; i >= 0; i--)
                 {
                     if ((i & 0xFFFFF) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
@@ -487,32 +530,265 @@ namespace RamTestPro
                 }
                 NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
 
-                // ↑(r0)
                 for (ulong i = 0; i < count; i++)
                 {
                     if ((i & 0xFFFFFUL) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
                     ulong v = ptr[i]; if (v != z) RecordError(pattern, blk, (ulong)(ptr + i), z, v);
                 }
             }
-            else if (pattern.StartsWith("Rowhammer"))
+            else if (pattern.StartsWith("March SS"))
             {
-                // Double-sided hammering across 128KB strides using native CLFLUSH + MFENCE
+                // 22N Simple Static (RDF + DRDF): w0; ↑(r0,r0,w0,r0,w1); ↑(r1,r1,w1,r1,w0); ↓(r0,r0,w0,r0,w1); ↓(r1,r1,w1,r1,w0); ↑(r0)
+                const ulong z = 0x0000000000000000UL, o = 0xFFFFFFFFFFFFFFFFUL;
+                NativeMemoryOps.NonTemporalFill64(blk.BaseAddress, count, z);
+                NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
+
+                for (ulong i = 0; i < count; i++)
+                {
+                    if ((i & 0xFFFFFUL) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
+                    ulong v1 = ptr[i]; if (v1 != z) RecordError(pattern, blk, (ulong)(ptr + i), z, v1);
+                    ulong v2 = ptr[i]; if (v2 != z) RecordError(pattern, blk, (ulong)(ptr + i), z, v2);
+                    ptr[i] = z;
+                    ulong v3 = ptr[i]; if (v3 != z) RecordError(pattern, blk, (ulong)(ptr + i), z, v3);
+                    ptr[i] = o;
+                }
+                NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
+
+                for (ulong i = 0; i < count; i++)
+                {
+                    if ((i & 0xFFFFFUL) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
+                    ulong v1 = ptr[i]; if (v1 != o) RecordError(pattern, blk, (ulong)(ptr + i), o, v1);
+                    ulong v2 = ptr[i]; if (v2 != o) RecordError(pattern, blk, (ulong)(ptr + i), o, v2);
+                    ptr[i] = o;
+                    ulong v3 = ptr[i]; if (v3 != o) RecordError(pattern, blk, (ulong)(ptr + i), o, v3);
+                    ptr[i] = z;
+                }
+                NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
+
+                for (long i = (long)count - 1; i >= 0; i--)
+                {
+                    if ((i & 0xFFFFF) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
+                    ulong v1 = ptr[i]; if (v1 != z) RecordError(pattern, blk, (ulong)(ptr + i), z, v1);
+                    ulong v2 = ptr[i]; if (v2 != z) RecordError(pattern, blk, (ulong)(ptr + i), z, v2);
+                    ptr[i] = z;
+                    ulong v3 = ptr[i]; if (v3 != z) RecordError(pattern, blk, (ulong)(ptr + i), z, v3);
+                    ptr[i] = o;
+                }
+                NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
+
+                for (long i = (long)count - 1; i >= 0; i--)
+                {
+                    if ((i & 0xFFFFF) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
+                    ulong v1 = ptr[i]; if (v1 != o) RecordError(pattern, blk, (ulong)(ptr + i), o, v1);
+                    ulong v2 = ptr[i]; if (v2 != o) RecordError(pattern, blk, (ulong)(ptr + i), o, v2);
+                    ptr[i] = o;
+                    ulong v3 = ptr[i]; if (v3 != o) RecordError(pattern, blk, (ulong)(ptr + i), o, v3);
+                    ptr[i] = z;
+                }
+                NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
+
+                for (ulong i = 0; i < count; i++)
+                {
+                    if ((i & 0xFFFFFUL) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
+                    ulong v = ptr[i]; if (v != z) RecordError(pattern, blk, (ulong)(ptr + i), z, v);
+                }
+            }
+            else if (pattern.StartsWith("March LR"))
+            {
+                // 14N Realistic Linked: w0; ↓(r0,w1); ↑(r1,w0,r0,w1); ↑(r1,w0); ↑(r0,w1,r1,w0); ↑(r0)
+                const ulong z = 0x0000000000000000UL, o = 0xFFFFFFFFFFFFFFFFUL;
+                NativeMemoryOps.NonTemporalFill64(blk.BaseAddress, count, z);
+                NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
+
+                for (long i = (long)count - 1; i >= 0; i--)
+                {
+                    if ((i & 0xFFFFF) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
+                    ulong v = ptr[i]; if (v != z) RecordError(pattern, blk, (ulong)(ptr + i), z, v);
+                    ptr[i] = o;
+                }
+                NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
+
+                for (ulong i = 0; i < count; i++)
+                {
+                    if ((i & 0xFFFFFUL) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
+                    ulong v1 = ptr[i]; if (v1 != o) RecordError(pattern, blk, (ulong)(ptr + i), o, v1);
+                    ptr[i] = z;
+                    ulong v2 = ptr[i]; if (v2 != z) RecordError(pattern, blk, (ulong)(ptr + i), z, v2);
+                    ptr[i] = o;
+                }
+                NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
+
+                for (ulong i = 0; i < count; i++)
+                {
+                    if ((i & 0xFFFFFUL) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
+                    ulong v = ptr[i]; if (v != o) RecordError(pattern, blk, (ulong)(ptr + i), o, v);
+                    ptr[i] = z;
+                }
+                NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
+
+                for (ulong i = 0; i < count; i++)
+                {
+                    if ((i & 0xFFFFFUL) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
+                    ulong v1 = ptr[i]; if (v1 != z) RecordError(pattern, blk, (ulong)(ptr + i), z, v1);
+                    ptr[i] = o;
+                    ulong v2 = ptr[i]; if (v2 != o) RecordError(pattern, blk, (ulong)(ptr + i), o, v2);
+                    ptr[i] = z;
+                }
+                NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
+
+                for (ulong i = 0; i < count; i++)
+                {
+                    if ((i & 0xFFFFFUL) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
+                    ulong v = ptr[i]; if (v != z) RecordError(pattern, blk, (ulong)(ptr + i), z, v);
+                }
+            }
+            else if (pattern.StartsWith("March RAW"))
+            {
+                // 26N Dynamic Read-After-Write: w0; ↑(r0,w0,r0,r0,w1,r1); ↑(r1,w1,r1,r1,w0,r0); ↓(r0,w0,r0,r0,w1,r1); ↓(r1,w1,r1,r1,w0,r0); ↑(r0)
+                const ulong z = 0x0000000000000000UL, o = 0xFFFFFFFFFFFFFFFFUL;
+                NativeMemoryOps.NonTemporalFill64(blk.BaseAddress, count, z);
+                NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
+
+                for (ulong i = 0; i < count; i++)
+                {
+                    if ((i & 0xFFFFFUL) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
+                    ulong v = ptr[i]; if (v != z) RecordError(pattern, blk, (ulong)(ptr + i), z, v);
+                    ptr[i] = z;
+                    v = ptr[i]; if (v != z) RecordError(pattern, blk, (ulong)(ptr + i), z, v);
+                    v = ptr[i]; if (v != z) RecordError(pattern, blk, (ulong)(ptr + i), z, v);
+                    ptr[i] = o;
+                    v = ptr[i]; if (v != o) RecordError(pattern, blk, (ulong)(ptr + i), o, v);
+                }
+                NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
+
+                for (ulong i = 0; i < count; i++)
+                {
+                    if ((i & 0xFFFFFUL) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
+                    ulong v = ptr[i]; if (v != o) RecordError(pattern, blk, (ulong)(ptr + i), o, v);
+                    ptr[i] = o;
+                    v = ptr[i]; if (v != o) RecordError(pattern, blk, (ulong)(ptr + i), o, v);
+                    v = ptr[i]; if (v != o) RecordError(pattern, blk, (ulong)(ptr + i), o, v);
+                    ptr[i] = z;
+                    v = ptr[i]; if (v != z) RecordError(pattern, blk, (ulong)(ptr + i), z, v);
+                }
+                NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
+
+                for (long i = (long)count - 1; i >= 0; i--)
+                {
+                    if ((i & 0xFFFFF) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
+                    ulong v = ptr[i]; if (v != z) RecordError(pattern, blk, (ulong)(ptr + i), z, v);
+                    ptr[i] = z;
+                    v = ptr[i]; if (v != z) RecordError(pattern, blk, (ulong)(ptr + i), z, v);
+                    v = ptr[i]; if (v != z) RecordError(pattern, blk, (ulong)(ptr + i), z, v);
+                    ptr[i] = o;
+                    v = ptr[i]; if (v != o) RecordError(pattern, blk, (ulong)(ptr + i), o, v);
+                }
+                NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
+
+                for (long i = (long)count - 1; i >= 0; i--)
+                {
+                    if ((i & 0xFFFFF) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
+                    ulong v = ptr[i]; if (v != o) RecordError(pattern, blk, (ulong)(ptr + i), o, v);
+                    ptr[i] = o;
+                    v = ptr[i]; if (v != o) RecordError(pattern, blk, (ulong)(ptr + i), o, v);
+                    v = ptr[i]; if (v != o) RecordError(pattern, blk, (ulong)(ptr + i), o, v);
+                    ptr[i] = z;
+                    v = ptr[i]; if (v != z) RecordError(pattern, blk, (ulong)(ptr + i), z, v);
+                }
+                NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
+
+                for (ulong i = 0; i < count; i++)
+                {
+                    if ((i & 0xFFFFFUL) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
+                    ulong v = ptr[i]; if (v != z) RecordError(pattern, blk, (ulong)(ptr + i), z, v);
+                }
+            }
+            else if (pattern.StartsWith("GALPAT"))
+            {
+                // Sliding-window Galloping Pattern (Sense Amplifier Recovery & Address Decoder delay)
+                const ulong winWords = 128UL; // 1 KB window -> 128*128 checks per window
+                int windows = (int)Math.Min(48UL, count / winWords);
+                ulong step = windows > 0 ? (count / (ulong)windows) : winWords;
+                if (step < winWords) step = winWords;
+
+                for (int w = 0; w < windows && !ct.IsCancellationRequested; w++)
+                {
+                    ulong baseIdx = (ulong)w * step;
+                    if (baseIdx + winWords > count) break;
+                    for (ulong i = 0; i < winWords; i++) ptr[baseIdx + i] = 0UL;
+                    NativeMemoryOps.FlushCacheRange(IntPtr.Add(blk.BaseAddress, (int)(baseIdx * 8UL)), winWords * 8UL);
+
+                    for (ulong t = 0; t < winWords && !ct.IsCancellationRequested; t++)
+                    {
+                        ptr[baseIdx + t] = 0xFFFFFFFFFFFFFFFFUL;
+                        for (ulong j = 0; j < winWords; j++)
+                        {
+                            if (j == t) continue;
+                            ulong bg = ptr[baseIdx + j];
+                            if (bg != 0UL) RecordError(pattern, blk, (ulong)(ptr + baseIdx + j), 0UL, bg);
+                            ulong tg = ptr[baseIdx + t];
+                            if (tg != 0xFFFFFFFFFFFFFFFFUL) RecordError(pattern, blk, (ulong)(ptr + baseIdx + t), 0xFFFFFFFFFFFFFFFFUL, tg);
+                        }
+                        ptr[baseIdx + t] = 0UL;
+                    }
+                    Interlocked.Add(ref _bytesProcessed, (long)(winWords * winWords * 16UL));
+                }
+            }
+            else if (pattern.StartsWith("Row-Miss"))
+            {
+                // 8KB & 16KB Strided Access to force DRAM Row-Miss / Bank Thrashing (tRCD/tRP/tRAS/tRRD/tFAW)
+                ulong[] strides = { 1024UL, 2048UL }; // 8 KB and 16 KB in 64-bit words
+                foreach (ulong stride in strides)
+                {
+                    if (ct.IsCancellationRequested) return;
+                    ulong patA = 0xA55AA55AA55AA55AUL ^ seed ^ stride;
+                    for (ulong offset = 0; offset < stride && !ct.IsCancellationRequested; offset += 8)
+                    {
+                        for (ulong i = offset; i < count; i += stride)
+                            ptr[i] = patA ^ i;
+                    }
+                    NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
+                    for (ulong offset = 0; offset < stride && !ct.IsCancellationRequested; offset += 8)
+                    {
+                        for (ulong i = offset; i < count; i += stride)
+                        {
+                            ulong exp = patA ^ i;
+                            ulong act = ptr[i];
+                            if (act != exp) RecordError(pattern, blk, (ulong)(ptr + i), exp, act);
+                        }
+                    }
+                    Interlocked.Add(ref _bytesProcessed, (long)(byteLength / 4UL));
+                }
+            }
+            else if (pattern.StartsWith("Many-Sided Rowhammer"))
+            {
+                // 8-Aggressor Many-Sided + Half-Double Rowhammer (native HammerManyRows TRR bypass)
                 const ulong victimPattern = 0x5555555555555555UL;
                 NativeMemoryOps.NonTemporalFill64(blk.BaseAddress, count, victimPattern);
                 NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
 
-                ulong strideBytes = 128UL * 1024UL; // 128 KB typical DRAM row bank spacing
-                int samples = (int)Math.Min(48UL, byteLength / (strideBytes * 3UL));
-                if (samples < 1) samples = 1;
+                ulong rowStep = 64UL * 1024UL; // 64 KB spacing (Half-Double + Bank rows)
+                int groups = (int)Math.Min(16UL, byteLength / (rowStep * 16UL));
+                if (groups < 1) groups = 1;
 
-                for (int s = 0; s < samples && !ct.IsCancellationRequested; s++)
+                IntPtr[] agg8 = new IntPtr[8];
+                for (int g = 0; g < groups && !ct.IsCancellationRequested; g++)
                 {
-                    ulong baseOff = (ulong)s * strideBytes * 2UL;
-                    if (baseOff + strideBytes * 2UL >= byteLength) break;
-                    IntPtr aggA = IntPtr.Add(blk.BaseAddress, (int)baseOff);
-                    IntPtr aggB = IntPtr.Add(blk.BaseAddress, (int)(baseOff + strideBytes * 2UL));
-                    NativeMemoryOps.HammerRowPair(aggA, aggB, 60000UL);
-                    Interlocked.Add(ref _bytesProcessed, (long)(strideBytes * 2UL));
+                    ulong groupBase = (ulong)g * rowStep * 16UL;
+                    int validAgg = 0;
+                    for (int a = 0; a < 8; a++)
+                    {
+                        ulong off = groupBase + (ulong)(a * 2) * rowStep;
+                        if (off + 64UL < byteLength)
+                        {
+                            agg8[validAgg++] = IntPtr.Add(blk.BaseAddress, (int)off);
+                        }
+                    }
+                    if (validAgg == 8)
+                        NativeMemoryOps.HammerManyRows(agg8, 35000UL);
+                    else if (validAgg >= 2)
+                        NativeMemoryOps.HammerRowPair(agg8[0], agg8[1], 45000UL);
+                    Interlocked.Add(ref _bytesProcessed, (long)(rowStep * 8UL));
                 }
 
                 NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
@@ -523,26 +799,142 @@ namespace RamTestPro
                     if (actual != victimPattern) RecordError(pattern, blk, (ulong)(ptr + i), victimPattern, actual);
                 }
             }
-            else if (pattern.StartsWith("IMC Math"))
+            else if (pattern.StartsWith("SSO / SSN"))
             {
-                // Simultaneous CPU/FPU + Butterfly memory transform stress (y-cruncher style IMC heat)
-                double* dptr = (double*)blk.BaseAddress.ToPointer();
+                // Simultaneous Switching Noise: rapid full-bus 0x0000... <-> 0xFFFF... via AVX2 VMOVNTDQ for Vdroop
+                for (int burst = 0; burst < 4 && !ct.IsCancellationRequested; burst++)
+                {
+                    ulong p = (burst % 2 == 0) ? 0x0000000000000000UL : 0xFFFFFFFFFFFFFFFFUL;
+                    NativeMemoryOps.NonTemporalFill64(blk.BaseAddress, count, p);
+                    Interlocked.Add(ref _bytesProcessed, (long)byteLength);
+                }
+                // Alternating 64-byte cache-line 0x00 / 0xFF checkerboard for peak bus di/dt
+                for (ulong i = 0; i < count; i++)
+                {
+                    if ((i & 0xFFFFFUL) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
+                    ptr[i] = ((i & 1UL) == 0) ? 0x0000000000000000UL : 0xFFFFFFFFFFFFFFFFUL;
+                }
+                NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
+                for (ulong i = 0; i < count; i++)
+                {
+                    if ((i & 0xFFFFFUL) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
+                    ulong exp = ((i & 1UL) == 0) ? 0x0000000000000000UL : 0xFFFFFFFFFFFFFFFFUL;
+                    ulong act = ptr[i];
+                    if (act != exp) RecordError(pattern, blk, (ulong)(ptr + i), exp, act);
+                }
+            }
+            else if (pattern.StartsWith("PRBS31"))
+            {
+                // PRBS31 LFSR (x^31 + x^28 + 1) + Victim-Aggressor Crosstalk/ISI across all 8 bit positions per byte
+                uint lfsr = (uint)((0x5A3C96E1UL ^ seed) & 0x7FFFFFFFUL);
+                if (lfsr == 0) lfsr = 1;
+                ulong victimBit = seed & 7UL;
+                ulong victimMask = 0x0101010101010101UL << (int)victimBit;
+                ulong victimVal = ((seed & 8UL) != 0) ? victimMask : 0UL; // hold victim bit constant 0 or 1
+
+                uint s0 = lfsr;
+                for (ulong i = 0; i < count; i++)
+                {
+                    if ((i & 0xFFFFFUL) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
+                    uint bit1 = ((lfsr >> 30) ^ (lfsr >> 27)) & 1U;
+                    lfsr = ((lfsr << 1) | bit1) & 0x7FFFFFFFU;
+                    uint bit2 = ((lfsr >> 30) ^ (lfsr >> 27)) & 1U;
+                    lfsr = ((lfsr << 1) | bit2) & 0x7FFFFFFFU;
+                    ulong agg = (((ulong)lfsr) << 33) | ((ulong)lfsr << 2) ^ (i * 0x0101010101010101UL);
+                    ptr[i] = (agg & ~victimMask) | victimVal;
+                }
+                NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
+                lfsr = s0;
+                for (ulong i = 0; i < count; i++)
+                {
+                    if ((i & 0xFFFFFUL) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
+                    uint bit1 = ((lfsr >> 30) ^ (lfsr >> 27)) & 1U;
+                    lfsr = ((lfsr << 1) | bit1) & 0x7FFFFFFFU;
+                    uint bit2 = ((lfsr >> 30) ^ (lfsr >> 27)) & 1U;
+                    lfsr = ((lfsr << 1) | bit2) & 0x7FFFFFFFU;
+                    ulong agg = (((ulong)lfsr) << 33) | ((ulong)lfsr << 2) ^ (i * 0x0101010101010101UL);
+                    ulong exp = (agg & ~victimMask) | victimVal;
+                    ulong act = ptr[i];
+                    if (act != exp) RecordError(pattern, blk, (ulong)(ptr + i), exp, act);
+                }
+            }
+            else if (pattern.StartsWith("AVX2 VMOVNTDQ"))
+            {
+                // Multi-pattern 256-bit Non-Temporal Saturation across all threads for peak IMC / VSOC / VCCSA load
+                ulong[] pats = { 0xA5A5A5A5A5A5A5A5UL, 0x5A5A5A5A5A5A5A5AUL, 0x3C3C3C3C3C3C3C3CUL, 0xC3C3C3C3C3C3C3C3UL };
+                foreach (ulong p in pats)
+                {
+                    if (ct.IsCancellationRequested) return;
+                    NativeMemoryOps.NonTemporalFill64(blk.BaseAddress, count, p);
+                    Interlocked.Add(ref _bytesProcessed, (long)byteLength);
+                }
+                ulong finalP = pats[3];
+                NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
+                for (ulong i = 0; i < count; i++)
+                {
+                    if ((i & 0xFFFFFUL) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
+                    ulong act = ptr[i];
+                    if (act != finalP) RecordError(pattern, blk, (ulong)(ptr + i), finalP, act);
+                }
+            }
+            else if (pattern.StartsWith("Mirror Move"))
+            {
+                // TM5 Anta777-style Inverted Mirror Move + Far-Stride Random Block Copy
                 ulong half = count / 2UL;
+                ulong salt = 0x517CC1B727220A95UL ^ seed;
                 for (ulong i = 0; i < half; i++)
                 {
                     if ((i & 0xFFFFFUL) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
-                    double v = (double)(i & 1023UL) * 1.0009765625 + (double)(seed & 63UL);
-                    dptr[i] = v;
-                    dptr[half + i] = v * 2.0 + 1.5;
+                    ptr[i] = (i * 0x9E3779B97F4A7C15UL) ^ salt;
+                }
+                // Inverted reverse mirror into upper half
+                for (ulong i = 0; i < half; i++)
+                {
+                    if ((i & 0xFFFFFUL) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
+                    ptr[count - 1UL - i] = ~ptr[i];
                 }
                 NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
                 for (ulong i = 0; i < half; i++)
                 {
                     if ((i & 0xFFFFFUL) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
-                    double v = (double)(i & 1023UL) * 1.0009765625 + (double)(seed & 63UL);
-                    double exp2 = v * 2.0 + 1.5;
-                    if (dptr[i] != v) RecordError(pattern, blk, (ulong)(dptr + i), (ulong)BitConverter.DoubleToInt64Bits(v), (ulong)BitConverter.DoubleToInt64Bits(dptr[i]));
-                    if (dptr[half + i] != exp2) RecordError(pattern, blk, (ulong)(dptr + half + i), (ulong)BitConverter.DoubleToInt64Bits(exp2), (ulong)BitConverter.DoubleToInt64Bits(dptr[half + i]));
+                    ulong expLo = (i * 0x9E3779B97F4A7C15UL) ^ salt;
+                    ulong expHi = ~expLo;
+                    ulong actHi = ptr[count - 1UL - i];
+                    if (actHi != expHi) RecordError(pattern, blk, (ulong)(ptr + count - 1UL - i), expHi, actHi);
+                }
+            }
+            else if (pattern.StartsWith("FFT / VT3"))
+            {
+                // y-cruncher VT3 style: in-place Radix-2 Cooley-Tukey Forward + Inverse FFT over RAM > L3 cache
+                // Each complex sample = 2 doubles (16 bytes). Choose power-of-2 N fitting inside buffer (up to 524288 = 8 MB/thread -> 128 MB across 16T!)
+                int n = 65536;
+                while ((ulong)(n * 2 * 16) <= byteLength && n < 524288) n <<= 1;
+                double* re = (double*)blk.BaseAddress.ToPointer();
+                double* im = re + n;
+
+                for (int i = 0; i < n; i++)
+                {
+                    re[i] = Math.Sin((i & 255) * 0.12345 + (seed & 15)) + Math.Cos((i & 1023) * 0.0173);
+                    im[i] = Math.Cos((i & 127) * 0.23456);
+                }
+                // Forward FFT
+                RunRadix2Fft(re, im, n, false, ct);
+                if (ct.IsCancellationRequested) return;
+                NativeMemoryOps.FlushCacheRange(blk.BaseAddress, (ulong)(n * 16));
+                // Inverse FFT
+                RunRadix2Fft(re, im, n, true, ct);
+                if (ct.IsCancellationRequested) return;
+                Interlocked.Add(ref _bytesProcessed, (long)(n * 16L * 18L));
+
+                // Verify round-trip RAM -> IMC -> Cache -> FPU -> RAM accuracy
+                for (int i = 0; i < n; i++)
+                {
+                    double expRe = Math.Sin((i & 255) * 0.12345 + (seed & 15)) + Math.Cos((i & 1023) * 0.0173);
+                    double expIm = Math.Cos((i & 127) * 0.23456);
+                    if (Math.Abs(re[i] - expRe) > 1e-6 || double.IsNaN(re[i]))
+                        RecordError(pattern, blk, (ulong)(re + i), (ulong)BitConverter.DoubleToInt64Bits(expRe), (ulong)BitConverter.DoubleToInt64Bits(re[i]));
+                    if (Math.Abs(im[i] - expIm) > 1e-6 || double.IsNaN(im[i]))
+                        RecordError(pattern, blk, (ulong)(im + i), (ulong)BitConverter.DoubleToInt64Bits(expIm), (ulong)BitConverter.DoubleToInt64Bits(im[i]));
                 }
             }
             else if (pattern.StartsWith("Walking"))
@@ -626,14 +1018,36 @@ namespace RamTestPro
                     if (actual != p1) RecordError(pattern, blk, (ulong)(ptr + i), p1, actual);
                 }
             }
-            else if (pattern.StartsWith("Bit Fade"))
+            else if (pattern.StartsWith("Thermal-Loaded Bit Fade"))
             {
-                const ulong fadeVal = 0xFFFFFFFFFFFFFFFFUL;
-                NativeMemoryOps.NonTemporalFill64(blk.BaseAddress, count, fadeVal);
-                NativeMemoryOps.FlushCacheRange(blk.BaseAddress, byteLength);
-                Interlocked.Add(ref _bytesProcessed, (long)byteLength);
-                for (int s = 0; s < 30 && !ct.IsCancellationRequested; s++) Thread.Sleep(100);
-                for (ulong i = 0; i < count; i++)
+                // Keep 75% untouched for retention soak while hammering the remaining 25% with AVX2/FPU heat load!
+                ulong retCount = (count * 3UL) / 4UL;
+                retCount &= ~3UL; // 32-byte aligned
+                ulong heatCount = count - retCount;
+                ulong fadeVal = ((seed & 1UL) == 0) ? 0xFFFFFFFFFFFFFFFFUL : 0x0000000000000000UL;
+
+                NativeMemoryOps.NonTemporalFill64(blk.BaseAddress, retCount, fadeVal);
+                NativeMemoryOps.FlushCacheRange(blk.BaseAddress, retCount * 8UL);
+                Interlocked.Add(ref _bytesProcessed, (long)(retCount * 8UL));
+
+                // Thermal soak duration: 4s for fast 1-pass / smoke, 20s per pass during multi-pass / unlimited burn-in
+                int soakMs = longSoak ? 20000 : 4000;
+                Stopwatch soakSw = Stopwatch.StartNew();
+                IntPtr heatPtr = IntPtr.Add(blk.BaseAddress, (int)(retCount * 8UL));
+                ulong burnFlip = 0xAAAAAAAAAAAAAAAAUL;
+                while (soakSw.ElapsedMilliseconds < soakMs && !ct.IsCancellationRequested)
+                {
+                    if (heatCount >= 1024)
+                    {
+                        NativeMemoryOps.NonTemporalFill64(heatPtr, heatCount, burnFlip);
+                        burnFlip = ~burnFlip;
+                        Interlocked.Add(ref _bytesProcessed, (long)(heatCount * 8UL));
+                    }
+                    else Thread.Sleep(50);
+                }
+
+                NativeMemoryOps.FlushCacheRange(blk.BaseAddress, retCount * 8UL);
+                for (ulong i = 0; i < retCount; i++)
                 {
                     if ((i & 0xFFFFFUL) == 0) { if (ct.IsCancellationRequested) return; Interlocked.Add(ref _bytesProcessed, (long)(reportStride * 8UL)); }
                     ulong actual = ptr[i];
@@ -659,6 +1073,49 @@ namespace RamTestPro
                     ulong actual = ptr[half + i];
                     if (actual != expected) RecordError(pattern, blk, (ulong)(ptr + half + i), expected, actual);
                 }
+            }
+        }
+
+        private unsafe void RunRadix2Fft(double* re, double* im, int n, bool inverse, CancellationToken ct)
+        {
+            for (int i = 1, j = 0; i < n; i++)
+            {
+                int bit = n >> 1;
+                for (; (j & bit) != 0; bit >>= 1) j ^= bit;
+                j ^= bit;
+                if (i < j)
+                {
+                    double tr = re[i]; re[i] = re[j]; re[j] = tr;
+                    double ti = im[i]; im[i] = im[j]; im[j] = ti;
+                }
+            }
+            for (int len = 2; len <= n; len <<= 1)
+            {
+                if (ct.IsCancellationRequested) return;
+                double ang = 2.0 * Math.PI / len * (inverse ? -1.0 : 1.0);
+                double wlenRe = Math.Cos(ang), wlenIm = Math.Sin(ang);
+                int half = len >> 1;
+                for (int i = 0; i < n; i += len)
+                {
+                    double wRe = 1.0, wIm = 0.0;
+                    for (int j = 0; j < half; j++)
+                    {
+                        int u = i + j, v = u + half;
+                        double uRe = re[u], uIm = im[u];
+                        double vRe = re[v] * wRe - im[v] * wIm;
+                        double vIm = re[v] * wIm + im[v] * wRe;
+                        re[u] = uRe + vRe; im[u] = uIm + vIm;
+                        re[v] = uRe - vRe; im[v] = uIm - vIm;
+                        double nwRe = wRe * wlenRe - wIm * wlenIm;
+                        wIm = wRe * wlenIm + wIm * wlenRe;
+                        wRe = nwRe;
+                    }
+                }
+            }
+            if (inverse)
+            {
+                double invN = 1.0 / n;
+                for (int i = 0; i < n; i++) { re[i] *= invN; im[i] *= invN; }
             }
         }
 

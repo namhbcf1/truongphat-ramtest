@@ -38,7 +38,7 @@ jobs:
             .\build.ps1
           }
 
-      - name: Verify PE VersionInfo and run full 12-test smoke suite
+      - name: Verify PE VersionInfo and run full 22-test smoke suite
         shell: powershell
         run: |
           $vi = (Get-Item "RamTestPro.exe").VersionInfo

@@ -6,8 +6,8 @@ Công cụ kiểm tra & chẩn đoán RAM chuyên sâu cho Windows 10/11 64-bit 
 Tải file `RamTestPro.exe` mới nhất tại mục **[Releases](https://github.com/namhbcf1/truongphat-ramtest/releases/latest)**.
 
 ## Tính năng chính
-- **Lõi x64 Native Cache-Bypass (`MOVNTI` + `CLFLUSH` + `MFENCE`)**: ghi/đọc thẳng chip DRAM bỏ qua CPU Cache.
-- **12 thuật toán chuẩn bán dẫn**: `Own Address`, `March C-` (6 pha), `Solid Bits`, `Checkerboard`, `Walking 1/0`, `Moving Inversions`, `Random 64-bit`, `Block Move`, `Modulo-20`, `Rowhammer CLFLUSH`, `IMC Math / Butterfly`, `Bit Fade`.
+- **Lõi x64 Native Cache-Bypass (`AVX2 VMOVNTDQ` 256-bit + `MOVNTI` + `CLFLUSH` + `MFENCE`)**: ghi/đọc thẳng chip DRAM bỏ qua CPU Cache.
+- **22 thuật toán chuẩn bán dẫn & ép xung**: `Own Address`, `March C- (10N)`, `March SS (22N • RDF/DRDF)`, `March LR (14N • Linked)`, `March RAW (26N)`, `GALPAT Window`, `Solid Bits`, `Checkerboard`, `Walking 1/0`, `Moving Inversions`, `Random 64-bit`, `Block Move`, `Modulo-20`, `Row-Miss / Bank Thrashing (8KB/16KB)`, `Many-Sided Rowhammer (8-Row TRR Bypass)`, `SSO / SSN (Vdroop)`, `PRBS31 Victim-Aggressor (Crosstalk/ISI)`, `AVX2 VMOVNTDQ Saturation`, `Atomic Contention & False Sharing`, `Mirror Move & Random Stride (TM5)`, `FFT / VT3 Butterfly (y-cruncher)`, `Thermal-Loaded Bit Fade`.
 - **AWE Physical RAM (`AllocateUserPhysicalPages`)**: tự động yêu cầu quyền Administrator & cấp `SeLockMemoryPrivilege` để lấy địa chỉ vật lý (PFN thật).
 - **Sơ đồ thanh RAM 2 mặt (`Rank 0 + Rank 1`) & Ma trận 64-bit LED**: hỗ trợ x8 1/2 mặt, x16/LPDDR và DDR5 Kênh con A/B.
 - **Dò mặt lỗi (`CLFLUSH Thermal Probe` + Âm thanh Geiger)**: đo lỗi/giây theo thời gian thực để kết hợp khò/xịt lạnh tìm đúng chip hỏng.

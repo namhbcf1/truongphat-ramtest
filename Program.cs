@@ -162,7 +162,7 @@ namespace RamTestPro
                 engine.Errors, engine.PatternResults, bench, latPts,
                 64, DateTime.Now - start, engine.LastAverageSpeedMBps, engine.LastRunUsedAwe);
             Console.WriteLine("FULL HTML Report ({0} tests): {1}", engine.PatternResults.Count, report);
-            return ok && nativeOk && diag.TotalErrors == 0 && engine.PatternResults.Count == 12 && latPts.Count >= 6 ? 0 : 1;
+            return ok && nativeOk && diag.TotalErrors == 0 && engine.PatternResults.Count == 22 && latPts.Count >= 6 ? 0 : 1;
         }
     }
 }

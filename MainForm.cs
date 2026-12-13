@@ -316,7 +316,7 @@ namespace RamTestPro
                 AutoEllipsis = true,
                 Font = new Font("Segoe UI", 10.2f, FontStyle.Bold),
                 ForeColor = Theme.AccentGreen,
-                Text = "⚡ MAX 100% RAM trống • 100% CPU • Đủ 12 thuật toán"
+                Text = "⚡ MAX 100% RAM trống • 100% CPU • Đủ 22 thuật toán bán dẫn"
             };
             cfgGrid.Controls.Add(_lblMaxRamInfo, 0, 0);
 
@@ -328,10 +328,10 @@ namespace RamTestPro
             var lblLoop = new Label { Text = "Chế độ:", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
             _cmbLoopMode = new DarkComboBox { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 9f) };
             _cmbLoopMode.Items.AddRange(new object[] {
-                "∞  Không giới hạn — Burn-in liên tục tới khi Dừng (12 bài)",
-                "1  vòng toàn diện — 12 bài + Bench + Độ trễ L1→DRAM",
-                "4  vòng tiêu chuẩn — Kiểm tra sau khi thay chip RAM",
-                "8  vòng ép sâu — Bắt lỗi chập chờn theo nhiệt",
+                "∞  Không giới hạn — Burn-in liên tục tới khi Dừng (22 bài tối đa)",
+                "1  vòng toàn diện — Đủ 22 bài + Bench + Độ trễ L1→DRAM",
+                "4  vòng tiêu chuẩn — Kiểm tra sau khi thay chip RAM (22 bài)",
+                "8  vòng ép sâu — Bắt lỗi chập chờn & Thermal Bit Fade",
                 "16 vòng Burn-in dài — Kiểm định ổn định tuyệt đối"
             });
             _cmbLoopMode.SelectedIndex = 0;
@@ -350,7 +350,7 @@ namespace RamTestPro
                 AutoEllipsis = true,
                 ForeColor = Theme.TextMuted,
                 Font = new Font("Segoe UI", 8.6f),
-                Text = "Tự động dọn Standby RAM tối đa • Hộp đen BSOD • Đủ 12 thuật toán MOVNTI/CLFLUSH"
+                Text = "22 bài: March C-/SS/LR/RAW • GALPAT • Row-Miss • 8-Row Hammer • SSO • PRBS31 • AVX2 • Atomic • TM5 • FFT • Thermal Fade"
             };
             cfgGrid.Controls.Add(lblBadges, 0, 2);
 
@@ -656,10 +656,10 @@ namespace RamTestPro
             _machine = HardwareInfo.GetMachineInfo();
             var mem = HardwareInfo.GetMemoryStatus();
             _lblMemSummary.Text = string.Format("RAM: {0:0.##} GB  •  Trống: {1:0.##} GB ({2}% dùng)", mem.TotalGB, mem.AvailableGB, mem.MemoryLoadPercent);
-            _lblMaxRamInfo.Text = string.Format("⚡ MAX 100% RAM trống (~{0} MB)  •  {1} luồng CPU  •  Đủ 12 thuật toán",
+            _lblMaxRamInfo.Text = string.Format("⚡ MAX 100% RAM trống (~{0} MB)  •  {1} luồng CPU  •  Đủ 22 thuật toán",
                 mem.AvailableMB > 384 ? mem.AvailableMB - 384 : mem.AvailableMB, _machine.LogicalProcessors);
 
-            string nativeTag = NativeMemoryOps.IsNativeAvailable ? "⚡ MOVNTI+CLFLUSH" : "Managed";
+            string nativeTag = NativeMemoryOps.HasAvx2 ? "⚡ AVX2 VMOVNTDQ+CLFLUSH" : (NativeMemoryOps.IsNativeAvailable ? "⚡ MOVNTI+CLFLUSH" : "Managed");
             string aweTag = AweMemoryManager.HasLockMemoryPrivilege ? "AWE ON" : "AWE (Restart 1x)";
             string pwrTag = _machine.IsOnBattery ? ("⚠ PIN " + _machine.BatteryPercent + "% (Cắm sạc!)") : (_machine.IsWinPe ? "WinPE" : "AC • Admin");
             _lblStatusBadges.Text = string.Format("{0}  •  {1}  •  {2}", nativeTag, aweTag, pwrTag);

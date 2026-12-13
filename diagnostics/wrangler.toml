@@ -1,0 +1,26 @@
+name = "ramtestpro-reports"
+main = "worker.mjs"
+compatibility_date = "2026-06-01"
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = false
+
+[triggers]
+crons = ["15 18 * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ramtestpro-reports"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "714390"
+simple = { limit = 30, period = 60 }
+
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = true

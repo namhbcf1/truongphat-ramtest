@@ -1,0 +1,31 @@
+CREATE TABLE IF NOT EXISTS events (
+  id TEXT PRIMARY KEY,
+  code TEXT NOT NULL,
+  version TEXT NOT NULL,
+  build INTEGER NOT NULL,
+  model TEXT NOT NULL,
+  cpu TEXT NOT NULL DEFAULT '',
+  ram TEXT NOT NULL DEFAULT '',
+  board TEXT NOT NULL DEFAULT '',
+  chip_lanes TEXT NOT NULL DEFAULT '',
+  ram_errors INTEGER NOT NULL DEFAULT 0,
+  whea_errors INTEGER NOT NULL DEFAULT 0,
+  health_score INTEGER NOT NULL DEFAULT 100,
+  awe_active INTEGER NOT NULL DEFAULT 0,
+  cache_bypass INTEGER NOT NULL DEFAULT 0,
+  detail TEXT NOT NULL DEFAULT '',
+  at INTEGER NOT NULL,
+  line INTEGER NOT NULL DEFAULT 0,
+  received INTEGER DEFAULT (unixepoch())
+);
+CREATE INDEX IF NOT EXISTS idx_events_at ON events(at);
+CREATE INDEX IF NOT EXISTS idx_events_code ON events(code);
+
+CREATE TABLE IF NOT EXISTS issues (
+  code TEXT NOT NULL,
+  line INTEGER NOT NULL,
+  version TEXT NOT NULL,
+  state TEXT NOT NULL,
+  changed INTEGER DEFAULT (unixepoch()),
+  PRIMARY KEY(code, line, version)
+);

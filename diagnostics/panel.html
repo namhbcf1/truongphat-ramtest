@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sổ lỗi · RamTest Pro</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#0b1120;color:#e2e8f0;font:14.5px/1.55 "Segoe UI",system-ui,sans-serif}
+  header{background:#0f172a;border-bottom:1px solid #1e293b}
+  nav,main{width:min(1200px,94%);margin:auto}
+  nav,.bar,.controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  nav{height:64px;font-weight:700}
+  nav b{color:#38bdf8;font-size:18px;letter-spacing:.03em}
+  nav span{color:#94a3b8;font-weight:400}
+  .space{flex:1}
+  main{padding:24px 0 60px}
+  button,input,select{font:inherit;border:1px solid #2a3958;background:#172136;color:#f1f5f9;padding:8px 12px;border-radius:8px}
+  button,select{cursor:pointer}
+  button.primary{background:#0ea5e9;color:#0b1120;border-color:#0ea5e9;font-weight:700}
+  .metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0}
+  .card{background:#172136;border:1px solid #2a3958;border-radius:12px;padding:16px}
+  .card small{color:#94a3b8;display:block;font-size:12px}
+  .card strong{font-size:28px;color:#38bdf8}
+  table{width:100%;border-collapse:collapse;margin-top:10px}
+  th,td{border-bottom:1px solid #24324d;padding:10px 8px;text-align:left;font-size:13px;vertical-align:top}
+  th{color:#94a3b8;font-weight:600}
+  .tag{display:inline-block;padding:2px 8px;border-radius:6px;font-size:12px;font-weight:600}
+  .open,.again{background:#451a1a;color:#fca5a5}
+  .working{background:#1e3a5f;color:#93c5fd}
+  .fixed{background:#143a2b;color:#6ee7b7}
+  .muted{color:#94a3b8;font-size:12.5px}
+  code{color:#38bdf8}
+</style>
+</head>
+<body>
+<header>
+  <nav>
+    <b>RAMTEST PRO</b>
+    <span>/ Sổ lỗi &amp; Chẩn đoán (Cloudflare D1)</span>
+    <div class="space"></div>
+    <select id="days"><option value="1">24 giờ</option><option value="7" selected>7 ngày</option><option value="30">30 ngày</option></select>
+    <button id="reload" class="primary">Làm mới</button>
+  </nav>
+</header>
+<main>
+  <div class="metrics">
+    <div class="card"><small>Tổng báo cáo</small><strong id="mTotal">0</strong></div>
+    <div class="card"><small>Lỗi Crash / App</small><strong id="mCrash" style="color:#f87171">0</strong></div>
+    <div class="card"><small>Lỗi phần cứng RAM / WHEA</small><strong id="mRam" style="color:#fbbf24">0</strong></div>
+    <div class="card"><small>Cập nhật gần nhất</small><strong id="mSync" style="font-size:15px;color:#34d399">--</strong></div>
+  </div>
+  <div class="card">
+    <div class="controls" style="margin-bottom:10px">
+      <input id="q" type="search" placeholder="Tìm mã lỗi, CPU, RAM, dòng máy, chi tiết..." style="min-width:280px;flex:1">
+      <select id="fCode"><option value="">Mọi loại lỗi</option></select>
+      <select id="fVer"><option value="">Mọi phiên bản</option></select>
+    </div>
+    <table>
+      <thead>
+        <tr><th>Thời gian</th><th>Loại</th><th>Phiên bản</th><th>Cấu hình máy &amp; RAM</th><th>Chi tiết</th><th>SL</th><th>Trạng thái</th></tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const LABELS = {
+  panic:'Crash ứng dụng', startup:'Lỗi khởi động', admin:'Lỗi quyền Admin',
+  awe_error:'Lỗi AWE Physical', cache_bypass_error:'Lỗi Cache-Bypass',
+  alloc_error:'Lỗi cấp phát RAM', engine_error:'Lỗi Engine Test',
+  ram_fault:'Phát hiện lỗi RAM', whea_fault:'Lỗi WHEA/ECC',
+  smbios_error:'Lỗi đọc SMBIOS', update_check:'Lỗi kiểm tra cập nhật',
+  update_download:'Lỗi tải cập nhật', update_apply:'Lỗi áp dụng cập nhật',
+  test:'Báo cáo thử'
+};
+const STATES = { open:'Mới', working:'Đang xử lý', fixed:'Đã sửa', again:'Tái diễn' };
+let rows = [];
+
+function fmtTime(sec) {
+  return new Date(sec * 1000).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+}
+
+async function load() {
+  $('reload').disabled = true;
+  try {
+    const r = await fetch('/api/overview?days=' + $('days').value);
+    const j = await r.json();
+    rows = j.rows || [];
+    $('mSync').textContent = new Date().toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+    fillSelect('fCode', 'Mọi loại lỗi', 'code');
+    fillSelect('fVer', 'Mọi phiên bản', 'version');
+    render();
+  } finally {
+    $('reload').disabled = false;
+  }
+}
+
+function fillSelect(id, label, field) {
+  const el = $(id), cur = el.value;
+  el.replaceChildren(new Option(label, ''));
+  [...new Set(rows.map(r => r[field]).filter(Boolean))].sort().forEach(v => el.add(new Option(v, v)));
+  el.value = cur;
+}
+
+function render() {
+  const q = $('q').value.trim().toLowerCase();
+  const fc = $('fCode').value, fv = $('fVer').value;
+  const filtered = rows.filter(r => {
+    if (fc && r.code !== fc) return false;
+    if (fv && r.version !== fv) return false;
+    return [r.code, LABELS[r.code], r.model, r.cpu, r.ram, r.board, r.chip_lanes, r.detail].join(' ').toLowerCase().includes(q);
+  });
+
+  $('mTotal').textContent = filtered.reduce((s, r) => s + r.n, 0);
+  $('mCrash').textContent = filtered.filter(r => ['panic','engine_error','alloc_error'].includes(r.code)).reduce((s, r) => s + r.n, 0);
+  $('mRam').textContent = filtered.filter(r => ['ram_fault','whea_fault'].includes(r.code)).reduce((s, r) => s + r.n, 0);
+
+  const tb = $('tbody');
+  tb.replaceChildren();
+  if (!filtered.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 7; td.className = 'muted'; td.textContent = 'Chưa có báo cáo nào.';
+    tr.appendChild(td); tb.appendChild(tr);
+    return;
+  }
+
+  for (const r of filtered) {
+    const tr = document.createElement('tr');
+    const cells = [
+      fmtTime(r.last),
+      (LABELS[r.code] || r.code) + (r.chip_lanes ? ' [' + r.chip_lanes + ']' : ''),
+      'v' + r.version + ' (Win ' + r.build + ')',
+      [r.model, r.cpu, r.ram].filter(Boolean).join(' · '),
+      r.detail || '--',
+      String(r.n),
+      null
+    ];
+    cells.forEach((txt, idx) => {
+      const td = document.createElement('td');
+      if (idx === 6) {
+        const sp = document.createElement('span');
+        sp.className = 'tag ' + (r.state || 'open');
+        sp.textContent = STATES[r.state] || 'Mới';
+        td.appendChild(sp);
+      } else {
+        td.textContent = txt;
+      }
+      tr.appendChild(td);
+    });
+    tb.appendChild(tr);
+  }
+}
+
+$('reload').onclick = load;
+$('days').onchange = load;
+$('q').oninput = render;
+$('fCode').onchange = render;
+$('fVer').onchange = render;
+load();
+</script>
+</body>
+</html>

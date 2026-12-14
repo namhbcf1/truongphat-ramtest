@@ -865,8 +865,10 @@ namespace RamTestPro
             sb.AppendLine("if \"%CH%\"==\"3\" goto :usb_dual");
             sb.AppendLine();
             sb.AppendLine(":make_iso");
-            sb.AppendLine("echo Dang dong goi ISO (UEFI Secure Boot + Legacy BIOS): %KIT%RamTestPro_WinPE.iso ...");
-            sb.AppendLine("\"%ADK%\\Deployment Tools\\amd64\\Oscdimg\\oscdimg.exe\" -m -o -u2 -udfver102 -bootdata:2#p0,e,b%WORK%\\fwfiles\\etfsboot.com#pEF,e,b%WORK%\\fwfiles\\efisys.bin \"%WORK%\\media\" \"%KIT%RamTestPro_WinPE.iso\" >> \"%LOG%\" 2>&1 || goto :fail");
+            sb.AppendLine("echo Dang dong goi ISO (UEFI Secure Boot + Legacy BIOS, bo qua Press any key): %KIT%RamTestPro_WinPE.iso ...");
+            sb.AppendLine("copy /y \"%ADK%\\Deployment Tools\\amd64\\Oscdimg\\etfsboot.com\" \"%WORK%\\etfsboot.com\" >> \"%LOG%\" 2>&1 || goto :fail");
+            sb.AppendLine("if exist \"%ADK%\\Deployment Tools\\amd64\\Oscdimg\\efisys_noprompt.bin\" (copy /y \"%ADK%\\Deployment Tools\\amd64\\Oscdimg\\efisys_noprompt.bin\" \"%WORK%\\efisys.bin\" >> \"%LOG%\" 2>&1) else (copy /y \"%ADK%\\Deployment Tools\\amd64\\Oscdimg\\efisys.bin\" \"%WORK%\\efisys.bin\" >> \"%LOG%\" 2>&1)");
+            sb.AppendLine("\"%ADK%\\Deployment Tools\\amd64\\Oscdimg\\oscdimg.exe\" -m -o -u2 -udfver102 -bootdata:2#p0,e,b%WORK%\\etfsboot.com#pEF,e,b%WORK%\\efisys.bin \"%WORK%\\media\" \"%KIT%RamTestPro_WinPE.iso\" >> \"%LOG%\" 2>&1 || goto :fail");
             sb.AppendLine("echo [THANH CONG] Da tao: %KIT%RamTestPro_WinPE.iso");
             sb.AppendLine("echo Hay chep file ISO nay vao USB Ventoy (kem PCMemTest UEFI de phu ~100%% RAM)!");
             sb.AppendLine("goto :done");

@@ -122,7 +122,9 @@ jobs:
           dism /Export-Image /SourceImageFile:"%WORK%\media\sources\boot.wim" /SourceIndex:1 /DestinationImageFile:"%WORK%\boot_opt.wim" /Compress:max || exit /b 1
           move /y "%WORK%\boot_opt.wim" "%WORK%\media\sources\boot.wim" || exit /b 1
           xcopy /e /i /y "%KIT%\RamTestPro" "%WORK%\media\RamTestPro" || exit /b 1
-          "%ADK%\Deployment Tools\amd64\Oscdimg\oscdimg.exe" -m -o -u2 -udfver102 -bootdata:2#p0,e,b%WORK%\fwfiles\etfsboot.com#pEF,e,b%WORK%\fwfiles\efisys.bin "%WORK%\media" "%CD%\dist\RamTestPro_WinPE.iso" || exit /b 1
+          copy /y "%ADK%\Deployment Tools\amd64\Oscdimg\etfsboot.com" "%WORK%\etfsboot.com" || exit /b 1
+          if exist "%ADK%\Deployment Tools\amd64\Oscdimg\efisys_noprompt.bin" (copy /y "%ADK%\Deployment Tools\amd64\Oscdimg\efisys_noprompt.bin" "%WORK%\efisys.bin") else (copy /y "%ADK%\Deployment Tools\amd64\Oscdimg\efisys.bin" "%WORK%\efisys.bin")
+          "%ADK%\Deployment Tools\amd64\Oscdimg\oscdimg.exe" -m -o -u2 -udfver102 -bootdata:2#p0,e,b%WORK%\etfsboot.com#pEF,e,b%WORK%\efisys.bin "%WORK%\media" "%CD%\dist\RamTestPro_WinPE.iso" || exit /b 1
 
       - name: Mount & Verify RamTestPro_WinPE.iso integrity + SHA256SUMS
         shell: powershell

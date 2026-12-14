@@ -6,102 +6,113 @@
 <title>RamTest Pro Hub · Chẩn đoán RAM &amp; SPD/FW Lab</title>
 <style>
   :root{
-    --bg:#070c17;--surface:#0f172a;--card:#131e33;--card-hi:#192742;--border:#243554;
-    --cyan:#38bdf8;--blue:#3b82f6;--green:#34d399;--amber:#fbbf24;--red:#f87171;--indigo:#818cf8;
-    --text:#f1f5f9;--muted:#94a3b8;
+    --bg:#14161A;--well:#0F1114;--panel:#1B1E24;--panel-hi:#22262E;--border:#303540;--grid:#242933;
+    --blue:#7DAEF8;--cobalt:#1F57B8;--green:#4AC26B;--amber:#E3B341;--red:#E84D4A;
+    --text:#E8ECF2;--muted:#8E97A4;
+    --mono:Consolas,"Cascadia Mono",monospace;
   }
   *{box-sizing:border-box}
   body{
-    margin:0;color:var(--text);font:14px/1.55 "Segoe UI",system-ui,-apple-system,sans-serif;
-    background:radial-gradient(ellipse 80% 340px at 50% -60px,rgba(56,189,248,.13),transparent 70%),var(--bg);
-    min-height:100vh;
+    margin:0;color:var(--text);background:var(--bg);
+    font:13.5px/1.5 "Segoe UI",system-ui,-apple-system,sans-serif;min-height:100vh;
   }
   header{
-    background:rgba(15,23,42,.86);backdrop-filter:blur(12px);
-    border-bottom:1px solid var(--border);position:sticky;top:0;z-index:20;
+    background:var(--well);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:20;
   }
-  nav,main{width:min(1320px,95%);margin:auto}
+  nav,main{width:min(1340px,96%);margin:auto}
   nav,.controls,.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-  nav{min-height:64px;padding:10px 0}
-  .brand{display:flex;align-items:center;gap:10px;margin-right:8px}
+  nav{min-height:56px;padding:8px 0}
+  .brand{display:flex;align-items:center;gap:10px;margin-right:10px}
   .logo{
-    width:34px;height:34px;border-radius:9px;display:grid;place-items:center;font-weight:900;font-size:15px;
-    background:linear-gradient(135deg,#0284c7,#38bdf8);color:#071120;box-shadow:0 4px 14px rgba(56,189,248,.28);
+    width:32px;height:32px;border-radius:2px;display:grid;place-items:center;
+    font:700 13px/1 var(--mono);background:var(--cobalt);color:#fff;border:1px solid #3B76D9;
   }
-  .brand-txt b{display:block;color:var(--cyan);font-size:16px;letter-spacing:.04em;line-height:1.1}
+  .brand-txt b{display:block;color:var(--text);font-size:14.5px;letter-spacing:.03em;line-height:1.15}
   .brand-txt span{color:var(--muted);font-size:11.5px;font-weight:500}
   .space{flex:1}
-  main{padding:22px 0 64px}
+  main{padding:18px 0 56px}
   button,input,select{
-    font:inherit;border:1px solid var(--border);background:var(--surface);color:var(--text);
-    padding:8px 13px;border-radius:9px;transition:all .15s ease;
+    font:inherit;border:1px solid var(--border);background:var(--well);color:var(--text);
+    padding:7px 12px;border-radius:2px;transition:border-color .12s,background .12s;
   }
   button,select{cursor:pointer}
-  button:hover{border-color:#3b5685;background:var(--card-hi)}
-  button.primary{background:linear-gradient(135deg,#0284c7,#38bdf8);color:#071120;border:none;font-weight:700}
-  button.primary:hover{filter:brightness(1.08)}
-  button.teal{background:#0f766e;border-color:#14b8a6;color:#fff;font-weight:700}
-  button.amber{background:#92400e;border-color:#f59e0b;color:#fff;font-weight:700}
-  button:disabled{opacity:.45;cursor:not-allowed}
-  button.tab{background:transparent;border-color:transparent;color:var(--muted);font-weight:600;padding:8px 12px}
-  button.tab:hover{color:var(--text);background:rgba(30,58,138,.28)}
-  button.tab.active{background:rgba(30,58,138,.65);color:#fff;border-color:#3b82f6}
-  .metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
-  .card{
-    background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px;margin-bottom:16px;
-    box-shadow:0 8px 24px rgba(0,0,0,.22);position:relative;overflow:hidden;
+  button:hover{border-color:#4A5264;background:var(--panel-hi)}
+  button.primary{background:var(--cobalt);color:#fff;border:1px solid #3B76D9;font-weight:600}
+  button.primary:hover{background:#2563CB}
+  button.teal{background:#173B28;border-color:#2E6B47;color:#4AC26B;font-weight:600}
+  button.amber{background:#302512;border-color:#6B501C;color:#E3B341;font-weight:600}
+  button:disabled{opacity:.42;cursor:not-allowed}
+  button.tab{
+    background:transparent;border:none;border-bottom:2px solid transparent;border-radius:0;
+    color:var(--muted);font-weight:600;padding:8px 11px;
   }
-  .kpi{padding-top:20px}
-  .kpi::before{content:"";position:absolute;top:0;left:0;right:0;height:3px;background:var(--accent,var(--cyan))}
-  .kpi small{color:var(--muted);display:block;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
-  .kpi strong{display:block;font-size:28px;color:var(--accent,var(--cyan));line-height:1.25;margin:4px 0 2px}
-  .kpi .sub{color:var(--muted);font-size:12px}
-  .grid-2{display:grid;grid-template-columns:1.1fr .9fr;gap:16px}
-  .grid-tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:12px}
+  button.tab:hover{color:var(--text);background:var(--panel)}
+  button.tab.active{color:var(--text);background:var(--panel);border-bottom-color:var(--blue)}
+  .metrics{
+    display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--border);
+    border:1px solid var(--border);border-radius:3px;overflow:hidden;margin-bottom:14px;
+  }
+  .card{
+    background:var(--panel);border:1px solid var(--border);border-radius:3px;padding:16px 18px;margin-bottom:14px;
+  }
+  .kpi{
+    background:var(--well);border:none;border-left:2px solid var(--accent,var(--blue));
+    border-radius:0;padding:12px 14px;margin:0;
+  }
+  .kpi small{color:var(--muted);display:block;font-size:11.5px;font-weight:600}
+  .kpi strong{
+    display:block;font:700 24px/1.2 var(--mono);font-variant-numeric:tabular-nums;
+    color:var(--accent,var(--text));margin:3px 0 2px;
+  }
+  .kpi .sub{color:var(--muted);font-size:11.5px}
+  .grid-2{display:grid;grid-template-columns:1.1fr .9fr;gap:14px}
+  .grid-tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:10px}
   .tool-card{
-    background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:14px;
+    background:var(--well);border:1px solid var(--border);border-radius:2px;padding:12px 14px;
     display:flex;flex-direction:column;gap:6px;
   }
-  .tool-card b{color:var(--cyan);font-size:14px}
+  .tool-card b{color:var(--text);font-size:13.5px}
   .tool-card p{margin:0;color:var(--muted);font-size:12.5px;flex:1}
-  table{width:100%;border-collapse:collapse;margin-top:8px}
-  th,td{border-bottom:1px solid #1e2d48;padding:10px 9px;text-align:left;font-size:13px;vertical-align:top}
-  th{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;white-space:nowrap;background:rgba(15,23,42,.55)}
-  tr:hover td{background:rgba(30,58,138,.18)}
+  table{width:100%;border-collapse:collapse;margin-top:6px}
+  th,td{border-bottom:1px solid var(--grid);padding:8px 9px;text-align:left;font-size:12.5px;vertical-align:top}
+  th{color:var(--muted);font-size:11.5px;font-weight:600;white-space:nowrap;background:var(--well);border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+  tr:hover td{background:var(--panel-hi)}
   .tbl-wrap{overflow-x:auto}
-  .tag{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:700;white-space:nowrap}
-  .PASS,.fixed{background:rgba(16,185,129,.16);color:#6ee7b7;border:1px solid rgba(52,211,153,.35)}
-  .FAIL,.open,.again{background:rgba(239,68,68,.18);color:#fca5a5;border:1px solid rgba(248,113,113,.4)}
-  .WHEA,.STOPPED,.working,.WARN{background:rgba(245,158,11,.18);color:#fcd34d;border:1px solid rgba(251,191,36,.4)}
-  .muted{color:var(--muted);font-size:12.5px}
-  .ram-sub{display:block;color:#7dd3fc;font-size:12px;margin-top:2px;font-family:Consolas,monospace}
-  .score-bar{height:5px;background:#1e293b;border-radius:4px;overflow:hidden;margin-top:4px;width:64px}
-  .score-bar i{display:block;height:100%;border-radius:4px}
-  a{color:var(--cyan);text-decoration:none;font-weight:700}
-  a:hover{text-decoration:underline}
-  code{color:#7dd3fc;background:rgba(15,23,42,.8);padding:1px 5px;border-radius:4px;font-size:12px}
-  .chip-bars{display:grid;grid-template-columns:repeat(8,1fr);gap:10px;margin-top:12px}
-  .chip-box{
-    background:linear-gradient(180deg,#0f172a,#0b1323);border:1px solid var(--border);
-    border-radius:10px;padding:12px 8px;text-align:center;
+  .tag{
+    display:inline-block;padding:2px 7px;border-radius:2px;font:700 11px/1.3 var(--mono);
+    white-space:nowrap;border:1px solid var(--border);
   }
-  .chip-box b{display:block;font-size:16px}
-  .trend{display:flex;align-items:flex-end;gap:4px;height:48px;margin-top:8px}
-  .trend i{flex:1;min-height:4px;border-radius:3px 3px 0 0;background:var(--green)}
+  .PASS,.fixed{background:#122018;color:var(--green);border-color:#2D593D}
+  .FAIL,.open,.again{background:#2D1416;color:var(--red);border-color:#692B2B}
+  .WHEA,.STOPPED,.working,.WARN{background:#2B2212;color:var(--amber);border-color:#61491C}
+  .muted{color:var(--muted);font-size:12.5px}
+  .ram-sub{display:block;color:var(--blue);font:11.5px/1.4 var(--mono);margin-top:2px}
+  .score-bar{height:4px;background:var(--grid);border-radius:1px;overflow:hidden;margin-top:4px;width:64px}
+  .score-bar i{display:block;height:100%}
+  a{color:var(--blue);text-decoration:none;font-weight:600}
+  a:hover{text-decoration:underline}
+  code{color:var(--blue);background:var(--well);border:1px solid var(--border);padding:1px 5px;border-radius:2px;font:12px var(--mono)}
+  .chip-bars{display:grid;grid-template-columns:repeat(8,1fr);gap:8px;margin-top:10px}
+  .chip-box{
+    background:var(--well);border:1px solid var(--border);border-radius:2px;padding:10px 8px;text-align:center;
+  }
+  .chip-box b{display:block;font:700 15px var(--mono)}
+  .trend{display:flex;align-items:flex-end;gap:3px;height:44px;margin-top:6px}
+  .trend i{flex:1;min-height:3px;background:var(--green)}
   .trend i.has-err{background:var(--red)}
   .dropzone{
-    border:2px dashed #334e7b;border-radius:12px;padding:16px;text-align:center;background:rgba(15,23,42,.6);
-    cursor:pointer;transition:border-color .15s,background .15s;margin-bottom:12px;
+    border:1px dashed #4A5264;border-radius:2px;padding:14px;text-align:center;background:var(--well);
+    cursor:pointer;transition:border-color .12s;margin-bottom:12px;
   }
-  .dropzone:hover,.dropzone.drag{border-color:var(--cyan);background:rgba(56,189,248,.08)}
+  .dropzone:hover,.dropzone.drag{border-color:var(--blue);background:#161B24}
   pre.hex{
-    background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px;margin:8px 0 0;
-    color:#bae6fd;font:12px/1.45 Consolas,monospace;max-height:360px;overflow:auto;white-space:pre;
+    background:var(--well);border:1px solid var(--border);border-radius:2px;padding:11px;margin:8px 0 0;
+    color:var(--text);font:12px/1.45 var(--mono);max-height:360px;overflow:auto;white-space:pre;
   }
-  .alert-box{padding:11px 14px;border-radius:10px;margin-top:10px;font-size:13px}
-  .alert-ok{background:rgba(16,185,129,.12);border:1px solid rgba(52,211,153,.35);color:#6ee7b7}
-  .alert-err{background:rgba(239,68,68,.13);border:1px solid rgba(248,113,113,.4);color:#fca5a5}
-  .alert-warn{background:rgba(245,158,11,.13);border:1px solid rgba(251,191,36,.4);color:#fde68a}
+  .alert-box{padding:10px 12px;border-radius:2px;margin-top:10px;font-size:12.5px;border:1px solid var(--border);border-left-width:2px}
+  .alert-ok{background:#121E17;border-left-color:var(--green);color:var(--green)}
+  .alert-err{background:#241416;border-left-color:var(--red);color:var(--red)}
+  .alert-warn{background:#241D12;border-left-color:var(--amber);color:var(--amber)}
   [hidden]{display:none!important}
   @media(max-width:960px){.metrics,.grid-2{grid-template-columns:1fr}.chip-bars{grid-template-columns:repeat(4,1fr)}}
   @media(min-width:600px) and (max-width:960px){.metrics{grid-template-columns:1fr 1fr}}
@@ -113,40 +124,40 @@
     <div class="brand">
       <div class="logo">TP</div>
       <div class="brand-txt">
-        <b>RAMTEST PRO HUB v2.6</b>
-        <span>Phiếu QR · Serial BH · GPU DMA · SPD/FW</span>
+        <b>RAMTEST PRO HUB v2.9</b>
+        <span>Phiếu QR | Serial BH | GPU DMA | SPD/FW</span>
       </div>
     </div>
     <div class="space"></div>
-    <button id="tRuns" class="tab active">📋 Mọi lần test</button>
-    <button id="tSpd" class="tab">🧬 SPD / FW Lab</button>
-    <button id="tIssues" class="tab">🚨 Sổ lỗi &amp; BSOD</button>
-    <button id="tStats" class="tab">🧩 Chip &amp; Phần cứng</button>
-    <button id="tLookup" class="tab">🔍 Tra cứu &amp; Tải App</button>
+    <button id="tRuns" class="tab active">Lịch sử kiểm tra</button>
+    <button id="tSpd" class="tab">SPD / FW Lab</button>
+    <button id="tIssues" class="tab">Sổ lỗi &amp; BSOD</button>
+    <button id="tStats" class="tab">Chip &amp; Phần cứng</button>
+    <button id="tLookup" class="tab">Tra cứu &amp; Tải App</button>
     <select id="days" title="Khoảng thời gian"><option value="1">24 giờ</option><option value="7">7 ngày</option><option value="30" selected>30 ngày</option><option value="90">90 ngày</option></select>
-    <button id="reload" class="primary">↻ Làm mới</button>
+    <button id="reload" class="primary">Làm mới</button>
   </nav>
 </header>
 
 <main>
   <div class="metrics">
-    <div class="card kpi" style="--accent:#38bdf8">
-      <small>Tổng lượt test</small>
+    <div class="kpi" style="--accent:#7DAEF8">
+      <small>Tổng lượt kiểm tra</small>
       <strong id="mRuns">0</strong>
       <div class="sub" id="mPassRate">Tỷ lệ đạt: --</div>
     </div>
-    <div class="card kpi" style="--accent:#f87171">
+    <div class="kpi" style="--accent:#E84D4A">
       <small>Ca phát hiện LỖI RAM / WHEA</small>
       <strong id="mFailRuns">0</strong>
       <div class="sub" id="mSpdAlerts">Cảnh báo SPD/FW: 0 ca</div>
     </div>
-    <div class="card kpi" style="--accent:#fbbf24">
+    <div class="kpi" style="--accent:#E3B341">
       <small>Crash App / BSOD Recovery</small>
       <strong id="mCrash">0</strong>
       <div class="sub">Hộp đen tự động đồng bộ</div>
     </div>
-    <div class="card kpi" style="--accent:#34d399">
-      <small>Xu hướng theo ngày (Xanh=Đạt · Đỏ=Lỗi)</small>
+    <div class="kpi" style="--accent:#4AC26B">
+      <small>Xu hướng theo ngày (Xanh=Đạt | Đỏ=Lỗi)</small>
       <div id="trend" class="trend"></div>
     </div>
   </div>
@@ -162,7 +173,7 @@
         <option value="PASS">Chỉ ca ĐẠT (PASS)</option>
         <option value="STOPPED">Dừng giữa chừng</option>
       </select>
-      <button id="btnCsv">⬇ Xuất CSV (Excel)</button>
+      <button id="btnCsv">Xuất CSV</button>
     </div>
     <div class="tbl-wrap">
       <table>
@@ -178,26 +189,26 @@
   <div id="vSpd" hidden>
     <div class="card">
       <div class="controls" style="margin-bottom:12px">
-        <h2 style="margin:0;color:var(--cyan);font-size:17px">🧬 SPD / Firmware Lab Online (DDR3 · DDR4 · DDR5 — Xử lý 100% tại trình duyệt)</h2>
+        <h2 style="margin:0;color:var(--blue);font-size:15px">SPD / Firmware Lab Online (DDR3 | DDR4 | DDR5 — Xử lý tại trình duyệt)</h2>
         <div class="space"></div>
-        <button id="btnSpdSample" class="amber">🧪 Tải mẫu DDR4 lỗi CRC</button>
-        <button id="btnSpdFix" class="teal" disabled>🛠 Sửa CRC-16 &amp; Tải .bin sạch</button>
-        <button id="btnSpdDiff">🔍 So sánh 2 file .bin</button>
+        <button id="btnSpdSample" class="amber">Nạp mẫu DDR4 lỗi CRC</button>
+        <button id="btnSpdFix" class="teal" disabled>Sửa CRC-16 &amp; Tải .bin</button>
+        <button id="btnSpdDiff">So sánh 2 file .bin</button>
       </div>
       <div id="spdDrop" class="dropzone">
         <b>Kéo thả file dump SPD (.bin / .thp / .spd) vào đây hoặc bấm để chọn file</b>
-        <div class="muted" style="margin-top:4px">Đọc chuẩn JEDEC 256B/512B/1024B từ SPD-Reader-Writer, RT809H, CH341A, Thaiphoon Burner · Bảo mật: file không gửi lên máy chủ.</div>
+        <div class="muted" style="margin-top:4px">Đọc chuẩn JEDEC 256B/512B/1024B từ SPD-Reader-Writer, RT809H, CH341A, Thaiphoon Burner | Bảo mật: file không gửi lên máy chủ.</div>
         <input id="spdFile" type="file" accept=".bin,.thp,.spd,.dmp" hidden>
         <input id="spdDiffA" type="file" accept=".bin,.thp,.spd,.dmp" hidden>
         <input id="spdDiffB" type="file" accept=".bin,.thp,.spd,.dmp" hidden>
       </div>
       <div class="grid-2">
         <div>
-          <div class="muted" id="spdTitle" style="font-weight:700;color:var(--cyan)">Chưa chọn file SPD</div>
+          <div class="muted" id="spdTitle" style="font-weight:700;color:var(--blue)">Chưa chọn file SPD</div>
           <div class="tbl-wrap">
             <table>
               <thead><tr><th style="width:36%">Thông số JEDEC</th><th>Giá trị giải mã</th></tr></thead>
-              <tbody id="tbSpd"><tr><td colspan="2" class="muted">Chọn file .bin/.thp hoặc bấm "Tải mẫu DDR4 lỗi CRC" để xem giải mã Die, Geometry, Timing, XMP/EXPO &amp; CRC-16.</td></tr></tbody>
+              <tbody id="tbSpd"><tr><td colspan="2" class="muted">Chọn file .bin/.thp hoặc bấm "Nạp mẫu DDR4 lỗi CRC" để xem giải mã Die, Geometry, Timing, XMP/EXPO &amp; CRC-16.</td></tr></tbody>
             </table>
           </div>
           <div id="spdAlert" class="alert-box alert-ok" hidden></div>
@@ -210,18 +221,18 @@
     </div>
     <div class="card">
       <div class="controls" style="margin-bottom:10px">
-        <h2 style="margin:0;color:var(--amber);font-size:16px">🔌 Cứu hộ RAM không lên hình (No-POST · Giải mã lưng chip IC &amp; Sơ đồ đo VOM)</h2>
+        <h2 style="margin:0;color:var(--amber);font-size:15px">Cứu hộ RAM No-POST | Giải mã lưng chip IC &amp; Sơ đồ đo VOM</h2>
         <div class="space"></div>
-        <button id="btnVom3" onclick="showVom('DDR3')">📐 Đo VOM DDR3</button>
-        <button id="btnVom4" onclick="showVom('DDR4')">📐 Đo VOM DDR4</button>
-        <button id="btnVom5" onclick="showVom('DDR5')">📐 Đo VOM DDR5</button>
+        <button id="btnVom3" onclick="showVom('DDR3')">VOM DDR3</button>
+        <button id="btnVom4" onclick="showVom('DDR4')">VOM DDR4</button>
+        <button id="btnVom5" onclick="showVom('DDR5')">VOM DDR5</button>
       </div>
       <div class="grid-2">
         <div>
           <div class="controls" style="margin-bottom:8px">
             <input id="icInput" value="K4A8G085WC-BCTD" placeholder="Nhập mã in trên chip DRAM (K4A..., H5CG..., MT40A..., D9ZFW...)" style="flex:1;min-width:190px;font-family:Consolas,monospace;text-transform:uppercase">
             <select id="icChips"><option value="8">8 chip</option><option value="16">16 chip</option><option value="4">4 chip</option></select>
-            <button id="btnDecodeIc" class="primary">🔎 Giải mã IC</button>
+            <button id="btnDecodeIc" class="primary">Giải mã IC</button>
           </div>
           <div id="icOut" class="alert-box alert-ok">Nhập chữ trên chip nhớ DRAM để xác định DDR3/4/5, mật độ chip, tổng dung lượng &amp; tốc độ JEDEC trước khi tạo file .bin trong RamTest Pro.</div>
         </div>
@@ -249,17 +260,17 @@
   <!-- TAB 4: CHIP & HARDWARE STATS -->
   <div id="vStats" hidden>
     <div class="card">
-      <h2 style="margin:0 0 4px;color:var(--cyan);font-size:16px">Phân bố tổng số lỗi theo 8 Chip / Byte Lane (C1 → C8)</h2>
+      <h2 style="margin:0 0 4px;color:var(--blue);font-size:15px">Phân bố tổng số lỗi theo 8 Chip / Byte Lane (C1..C8)</h2>
       <div class="muted">Tổng hợp trực tiếp từ toàn bộ báo cáo test RAM trong khoảng thời gian đã chọn</div>
       <div id="chipBars" class="chip-bars"></div>
     </div>
     <div class="grid-2">
       <div class="card">
-        <h2 style="margin:0 0 8px;color:var(--cyan);font-size:15px">Thống kê theo Hãng sản xuất RAM</h2>
+        <h2 style="margin:0 0 8px;color:var(--blue);font-size:14.5px">Thống kê theo Hãng sản xuất RAM</h2>
         <div class="tbl-wrap"><table><thead><tr><th>Hãng RAM</th><th>Tổng lượt</th><th>Ca lỗi</th><th>Tỷ lệ lỗi</th></tr></thead><tbody id="tbMfg"></tbody></table></div>
       </div>
       <div class="card">
-        <h2 style="margin:0 0 8px;color:var(--cyan);font-size:15px">Thống kê theo Dòng máy &amp; CPU</h2>
+        <h2 style="margin:0 0 8px;color:var(--blue);font-size:14.5px">Thống kê theo Dòng máy &amp; CPU</h2>
         <div class="tbl-wrap"><table><thead><tr><th>Dòng máy</th><th>CPU</th><th>Lượt</th><th>Lỗi</th><th>Độ phủ</th><th>Điểm min</th></tr></thead><tbody id="tbHw"></tbody></table></div>
       </div>
     </div>
@@ -268,41 +279,41 @@
   <!-- TAB 5: QUICK LOOKUP & OPEN-SOURCE TOOLKIT -->
   <div id="vLookup" hidden>
     <div class="card">
-      <h2 style="margin:0 0 6px;color:var(--cyan);font-size:18px">🔍 Tra cứu nhanh báo cáo theo Mã (TP-XXXXXX)</h2>
-      <p class="muted" style="margin-top:0">Nhập mã báo cáo từ tem máy hoặc khách hàng để mở trang HTML đầy đủ sơ đồ 2 mặt PCB, SPD/FW &amp; 22 thuật toán kiểm tra.</p>
+      <h2 style="margin:0 0 6px;color:var(--blue);font-size:16px">Tra cứu nhanh báo cáo theo Mã (TP-XXXXXX)</h2>
+      <p class="muted" style="margin-top:0">Nhập mã báo cáo từ tem máy hoặc khách hàng để mở trang HTML đầy đủ sơ đồ 2 mặt PCB, SPD/FW &amp; 23 thuật toán kiểm tra.</p>
       <div class="controls">
-        <input id="lookupCode" placeholder="Mã phiếu TP-XXXXXX hoặc Serial RAM..." style="width:280px;font-weight:700;text-transform:uppercase">
-        <button id="btnGoLookup" class="primary">Tra cứu →</button>
+        <input id="lookupCode" placeholder="Mã phiếu TP-XXXXXX hoặc Serial RAM..." style="width:280px;font-weight:700;font-family:Consolas,monospace;text-transform:uppercase">
+        <button id="btnGoLookup" class="primary">Tra cứu</button>
       </div>
       <div id="serialRes" style="margin-top:12px"></div>
     </div>
     <div class="card">
-      <h2 style="margin:0 0 6px;color:var(--cyan);font-size:17px">🧰 Tải RamTest Pro &amp; Bộ công cụ phần cứng mã nguồn mở chuẩn</h2>
+      <h2 style="margin:0 0 6px;color:var(--blue);font-size:15.5px">Tải RamTest Pro &amp; Bộ công cụ phần cứng mã nguồn mở chuẩn</h2>
       <div class="grid-tools">
         <div class="tool-card">
-          <b>⚡ RamTest Pro (1 file EXE)</b>
-          <p>Bản phát hành chính thức có kiểm tra SHA-256, 22 bài test AVX2/Rowhammer/TM5, Định vị Kênh/Rank &amp; SPD Lab.</p>
-          <a href="https://github.com/namhbcf1/truongphat-ramtest/releases/latest" target="_blank">Tải RamTestPro.exe mới nhất →</a>
+          <b>RamTest Pro (Portable EXE)</b>
+          <p>Bản phát hành chính thức có kiểm tra SHA-256, 23 bài test AVX2/Rowhammer/TM5, Định vị Kênh/Rank &amp; SPD Lab.</p>
+          <a href="https://github.com/namhbcf1/truongphat-ramtest/releases/latest" target="_blank">Tải RamTestPro.exe mới nhất</a>
         </div>
         <div class="tool-card">
-          <b>💿 RamTestPro_WinPE.iso (Rufus / Ventoy)</b>
-          <p>File ISO Boot WinPE dựng sẵn (UEFI Secure Boot + Legacy BIOS, phủ 94–98% RAM) — burn qua Rufus hoặc thả vào Ventoy ngay, không cần cài ADK!</p>
-          <a href="https://github.com/namhbcf1/truongphat-ramtest/releases/latest/download/RamTestPro_WinPE.iso" target="_blank">Tải thẳng RamTestPro_WinPE.iso →</a>
+          <b>RamTestPro_WinPE.iso (Rufus / Ventoy)</b>
+          <p>File ISO Boot WinPE dựng sẵn (UEFI Secure Boot + Legacy BIOS, phủ 94–98% RAM) — burn qua Rufus hoặc thả vào Ventoy ngay.</p>
+          <a href="https://github.com/namhbcf1/truongphat-ramtest/releases/latest/download/RamTestPro_WinPE.iso" target="_blank">Tải RamTestPro_WinPE.iso</a>
         </div>
         <div class="tool-card">
-          <b>🔧 SPD-Reader-Writer (GPLv3)</b>
+          <b>SPD-Reader-Writer (GPLv3)</b>
           <p>Đọc/nạp EEPROM SPD DDR3/DDR4/DDR5 &amp; xử lý khóa ghi RSWP bằng mạch nạp Arduino Nano hoặc SMBus.</p>
-          <a href="https://github.com/1a2m3/SPD-Reader-Writer" target="_blank">Mở GitHub 1a2m3/SPD-Reader-Writer →</a>
+          <a href="https://github.com/1a2m3/SPD-Reader-Writer" target="_blank">GitHub 1a2m3/SPD-Reader-Writer</a>
         </div>
         <div class="tool-card">
-          <b>🧪 DDR5 XMP / EXPO Editor</b>
+          <b>DDR5 XMP / EXPO Editor</b>
           <p>Chỉnh sửa profile XMP 3.0 &amp; AMD EXPO cho file dump DDR5 1024-byte trước khi nạp lại EEPROM.</p>
-          <a href="https://github.com/ec-/DDR5XMPEditor" target="_blank">Mở GitHub ec-/DDR5XMPEditor →</a>
+          <a href="https://github.com/ec-/DDR5XMPEditor" target="_blank">GitHub ec-/DDR5XMPEditor</a>
         </div>
         <div class="tool-card">
-          <b>🩺 DDR5 SPD Recovery (Linux)</b>
+          <b>DDR5 SPD Recovery (Linux)</b>
           <p>Khôi phục thanh RAM DDR5 bị hỏng/corrupt EEPROM SPD hoặc lỗi bus SMBus.</p>
-          <a href="https://github.com/ubihazard/ddr5-spd-recovery" target="_blank">Mở GitHub ddr5-spd-recovery →</a>
+          <a href="https://github.com/ubihazard/ddr5-spd-recovery" target="_blank">GitHub ddr5-spd-recovery</a>
         </div>
       </div>
     </div>
@@ -411,7 +422,7 @@ function render() {
     const bar = document.createElement('i');
     bar.style.height = Math.max(8, Math.round((info.n / maxDay) * 100)) + '%';
     if (info.err > 0) bar.className = 'has-err';
-    if (info.n === 0) bar.style.background = '#1e2d48';
+    if (info.n === 0) bar.style.background = '#242933';
     bar.title = day + ': ' + info.n + ' lượt (' + info.err + ' lỗi)';
     trEl.appendChild(bar);
   }
@@ -419,28 +430,28 @@ function render() {
   const tbR = $('tbRuns'); tbR.replaceChildren();
   if (!fRuns.length) {
     const tr = document.createElement('tr'); const td = document.createElement('td');
-    td.colSpan = 9; td.className = 'muted'; td.textContent = 'Chưa có lượt test nào khớp bộ lọc.';
+    td.colSpan = 9; td.className = 'muted'; td.textContent = 'Chưa có lượt kiểm tra nào khớp bộ lọc.';
     tr.appendChild(td); tbR.appendChild(tr);
   }
   for (const r of fRuns) {
     const tr = document.createElement('tr');
     const tdCode = document.createElement('td');
-    const a = document.createElement('a'); a.href = '/r/' + r.share_code; a.textContent = '📄 ' + r.share_code; a.target = '_blank';
+    const a = document.createElement('a'); a.href = '/r/' + r.share_code; a.textContent = r.share_code; a.style.fontFamily = 'var(--mono)'; a.target = '_blank';
     tdCode.appendChild(a);
-    const ver = document.createElement('div'); ver.className = 'muted'; ver.style.fontSize = '11px'; ver.textContent = 'v' + r.version;
+    const ver = document.createElement('div'); ver.className = 'muted'; ver.style.fontSize = '11px'; ver.style.fontFamily = 'var(--mono)'; ver.textContent = 'v' + r.version;
     tdCode.appendChild(ver); tr.appendChild(tdCode);
 
-    const tdCase = document.createElement('td'); tdCase.textContent = r.case_id || '--'; tr.appendChild(tdCase);
-    const tdTime = document.createElement('td'); tdTime.textContent = fmtTime(r.created_at); tr.appendChild(tdTime);
+    const tdCase = document.createElement('td'); tdCase.textContent = r.case_id || '--'; tdCase.style.fontFamily = 'var(--mono)'; tr.appendChild(tdCase);
+    const tdTime = document.createElement('td'); tdTime.textContent = fmtTime(r.created_at); tdTime.style.fontFamily = 'var(--mono)'; tdTime.style.fontSize = '12px'; tr.appendChild(tdTime);
 
     const tdHw = document.createElement('td');
-    const hwTop = document.createElement('div'); hwTop.textContent = [r.model, r.cpu].filter(Boolean).join(' · ');
+    const hwTop = document.createElement('div'); hwTop.textContent = [r.model, r.cpu].filter(Boolean).join(' | ');
     tdHw.appendChild(hwTop);
     if (r.ram) { const ramEl = document.createElement('span'); ramEl.className = 'ram-sub'; ramEl.textContent = r.ram; tdHw.appendChild(ramEl); }
     tr.appendChild(tdHw);
 
-    const tdPat = document.createElement('td'); tdPat.textContent = r.pat_summary || '--'; tdPat.style.fontWeight = '700'; tr.appendChild(tdPat);
-    const tdCov = document.createElement('td'); tdCov.textContent = r.tested_mb + ' MB (' + Number(r.coverage_pct||0).toFixed(0) + '%)'; tr.appendChild(tdCov);
+    const tdPat = document.createElement('td'); tdPat.textContent = r.pat_summary || '--'; tdPat.style.fontWeight = '700'; tdPat.style.fontFamily = 'var(--mono)'; tr.appendChild(tdPat);
+    const tdCov = document.createElement('td'); tdCov.textContent = r.tested_mb + ' MB (' + Number(r.coverage_pct||0).toFixed(0) + '%)'; tdCov.style.fontFamily = 'var(--mono)'; tr.appendChild(tdCov);
 
     const tdChip = document.createElement('td');
     if (r.bad_chips) {
@@ -451,7 +462,7 @@ function render() {
       tdChip.appendChild(sp);
     }
     if (r.spd_warn > 0) {
-      const sp2 = document.createElement('span'); sp2.className = 'tag WARN'; sp2.style.marginLeft = '4px'; sp2.textContent = '⚠ SPD';
+      const sp2 = document.createElement('span'); sp2.className = 'tag WARN'; sp2.style.marginLeft = '4px'; sp2.textContent = 'SPD ERR';
       tdChip.appendChild(sp2);
     }
     if (r.addr_suspect) {
@@ -469,8 +480,8 @@ function render() {
     tr.appendChild(tdChip);
 
     const tdScore = document.createElement('td');
-    const scColor = r.health_score >= 90 ? '#34d399' : (r.health_score >= 60 ? '#fbbf24' : '#f87171');
-    const scTxt = document.createElement('b'); scTxt.style.color = scColor; scTxt.textContent = r.health_score + '/100';
+    const scColor = r.health_score >= 90 ? '#4AC26B' : (r.health_score >= 60 ? '#E3B341' : '#E84D4A');
+    const scTxt = document.createElement('b'); scTxt.style.color = scColor; scTxt.style.fontFamily = 'var(--mono)'; scTxt.textContent = r.health_score + '/100';
     const barW = document.createElement('div'); barW.className = 'score-bar';
     const barF = document.createElement('i'); barF.style.width = r.health_score + '%'; barF.style.background = scColor;
     barW.appendChild(barF); tdScore.appendChild(scTxt); tdScore.appendChild(barW); tr.appendChild(tdScore);
@@ -484,7 +495,7 @@ function render() {
     if (r.repair_state && r.repair_state !== 'open') {
       const rpMap = { chip_replaced:'Đã thay chip', pfn_locked:'Khóa PFN', spd_flashed:'Nạp SPD', cleaned_xmp:'Hạ XMP', warranty_done:'BH OK' };
       const spR = document.createElement('div'); spR.className = 'muted'; spR.style.fontSize = '11px'; spR.style.marginTop = '3px';
-      spR.textContent = '🛠️ ' + (rpMap[r.repair_state] || r.repair_state);
+      spR.textContent = (rpMap[r.repair_state] || r.repair_state);
       tdSt.appendChild(spR);
     }
     tr.appendChild(tdSt); tbR.appendChild(tr);
@@ -501,7 +512,7 @@ function render() {
   for (const r of filtIss) {
     const tr = document.createElement('tr');
     [fmtTime(r.last), (LABELS[r.code]||r.code)+(r.chip_lanes?' ['+r.chip_lanes+']':''), 'v'+r.version+' (Win '+r.build+')',
-     [r.model, r.cpu, r.ram].filter(Boolean).join(' · '), r.detail||'--', String(r.n), null].forEach((v, idx) => {
+     [r.model, r.cpu, r.ram].filter(Boolean).join(' | '), r.detail||'--', String(r.n), null].forEach((v, idx) => {
       const td = document.createElement('td');
       if (idx === 6) { const s = document.createElement('span'); s.className = 'tag '+(r.state||'open'); s.textContent = STATES[r.state]||'Mới'; td.appendChild(s); }
       else td.textContent = v;
@@ -514,9 +525,9 @@ function render() {
   const maxChip = Math.max(1, ...(stats.chip_totals || [0]));
   (stats.chip_totals || [0,0,0,0,0,0,0,0]).forEach((cnt, idx) => {
     const d = document.createElement('div'); d.className = 'chip-box';
-    if (cnt > 0) d.style.borderColor = '#f87171';
+    if (cnt > 0) d.style.borderColor = '#E84D4A';
     const pct = cnt > 0 ? Math.max(12, Math.round((cnt / maxChip) * 100)) : 0;
-    d.innerHTML = `<b style="color:${cnt>0?'#f87171':'#34d399'}">C${idx+1}</b><span class="muted">bit ${idx*8}-${idx*8+7}</span><div style="margin:6px 0;font-weight:700">${cnt} lỗi</div><div style="height:5px;background:#1e293b;border-radius:4px;overflow:hidden"><div style="width:${pct}%;height:100%;background:${cnt>0?'#f87171':'#34d399'}"></div></div>`;
+    d.innerHTML = `<b style="color:${cnt>0?'#E84D4A':'#4AC26B'}">C${idx+1}</b><span class="muted">bit ${idx*8}-${idx*8+7}</span><div style="margin:6px 0;font:700 13px var(--mono)">${cnt} lỗi</div><div style="height:4px;background:#242933;overflow:hidden"><div style="width:${pct}%;height:100%;background:${cnt>0?'#E84D4A':'#4AC26B'}"></div></div>`;
     cb.appendChild(d);
   });
 
@@ -678,25 +689,25 @@ function decodeSpd(bytes, name) {
 }
 function renderSpd(r) {
   curSpd = r;
-  $('spdTitle').textContent = `SPD: ${r.name} (${r.bytes.length} byte · ${r.gen} ${r.modType})`;
-  const crcTxt = r.crcs.map(c => `${c.label}: ${c.ok ? 'OK' : 'SAI'} (0x${c.stored.toString(16).toUpperCase().padStart(4,'0')}${c.ok?'':' → đúng 0x'+c.calc.toString(16).toUpperCase().padStart(4,'0')})`).join(' | ') || '--';
+  $('spdTitle').textContent = `SPD: ${r.name} (${r.bytes.length} byte | ${r.gen} ${r.modType})`;
+  const crcTxt = r.crcs.map(c => `${c.label}: ${c.ok ? 'OK' : 'SAI'} (0x${c.stored.toString(16).toUpperCase().padStart(4,'0')}${c.ok?'':' => 0x'+c.calc.toString(16).toUpperCase().padStart(4,'0')})`).join(' | ') || '--';
   const rows = [
     ['Thế hệ / Dạng', `${r.gen} — ${r.modType} (${r.volt})`],
     ['Hãng Module', r.modMfg], ['Hãng Die Chip', r.dieMfg], ['Part Number', r.part],
-    ['Serial / Ngày SX', `${r.serial} · ${r.date}`], ['Cấu trúc chip', r.geom],
+    ['Serial / Ngày SX', `${r.serial} | ${r.date}`], ['Cấu trúc chip', r.geom],
     ['Timing JEDEC', r.timing], ['Profile OC', r.profile], ['CRC-16', crcTxt]
   ];
   const tb = $('tbSpd'); tb.replaceChildren();
   for (const [k, v] of rows) {
     const tr = document.createElement('tr');
-    const td1 = document.createElement('td'); td1.style.color = '#94a3b8'; td1.textContent = k;
-    const td2 = document.createElement('td'); td2.style.fontWeight = (k === 'Hãng Die Chip' || k === 'Part Number') ? '700' : '500';
-    if (k === 'CRC-16') td2.style.color = r.allOk ? '#34d399' : '#f87171';
+    const td1 = document.createElement('td'); td1.style.color = '#8E97A4'; td1.textContent = k;
+    const td2 = document.createElement('td'); td2.style.fontWeight = (k === 'Hãng Die Chip' || k === 'Part Number') ? '700' : '500'; td2.style.fontFamily = 'var(--mono)';
+    if (k === 'CRC-16') td2.style.color = r.allOk ? '#4AC26B' : '#E84D4A';
     td2.textContent = v; tr.append(td1, td2); tb.appendChild(tr);
   }
   const al = $('spdAlert'); al.hidden = false;
-  if (r.allOk && !r.warns.length) { al.className = 'alert-box alert-ok'; al.textContent = '✓ SPD / Firmware HOÀN HẢO — Toàn bộ CRC-16 khớp chuẩn JEDEC & đạt Timing Linter.'; }
-  else { al.className = 'alert-box ' + (r.allOk ? 'alert-warn' : 'alert-err'); al.textContent = r.warns.map(w => '⚠ ' + w).join(' | '); }
+  if (r.allOk && !r.warns.length) { al.className = 'alert-box alert-ok'; al.textContent = '[OK] SPD / Firmware HỢP LỆ — Toàn bộ CRC-16 khớp chuẩn JEDEC & đạt Timing Linter.'; }
+  else { al.className = 'alert-box ' + (r.allOk ? 'alert-warn' : 'alert-err'); al.textContent = r.warns.map(w => '[Cảnh báo] ' + w).join(' | '); }
   $('hexTitle').textContent = 'Hex Dump (' + r.bytes.length + ' byte)';
   $('spdHex').textContent = fmtHex(r.bytes);
   $('btnSpdFix').disabled = r.allOk || !r.crcs.length;
@@ -745,7 +756,7 @@ $('spdDiffB').onchange = async e => {
   const out = [`Offset  Mẫu sống -> Thanh lỗi  XOR`, `------  ---------------------  ----`];
   for (const [off, v1, v2] of diffs.slice(0, 200))
     out.push(`0x${off.toString(16).toUpperCase().padStart(3,'0')}     0x${v1.toString(16).toUpperCase().padStart(2,'0')}   ->   0x${v2.toString(16).toUpperCase().padStart(2,'0')}    0x${(v1^v2).toString(16).toUpperCase().padStart(2,'0')}`);
-  if (!diffs.length) out.push('✓ Hai file giống hệt nhau 100% (0 byte lệch).');
+  if (!diffs.length) out.push('[OK] Hai file giống hệt nhau 100% (0 byte lệch).');
   $('spdHex').textContent = out.join('\n');
 };
 
@@ -774,14 +785,14 @@ function decodeIcWeb() {
   const capGb = (gb / 8) * chips;
   const ranks = Math.max(1, Math.floor(chips / Math.max(4, Math.floor(64 / bits))));
   out.className = 'alert-box alert-ok';
-  out.innerHTML = `<b>${mfg} · ${gen}${lv?'L':''} · ${gb}Gb x${bits} · ${spd} MT/s</b><br>Với ${chips} chip trên thanh: <b>${capGb} GB (${ranks}Rx${bits})</b>. Nạp bằng mạch ngoài hoặc mở RamTest Pro v2.7+ -> tab Cứu RAM Không Lên để sinh file .bin.`;
+  out.innerHTML = `<b>${mfg} | ${gen}${lv?'L':''} | ${gb}Gb x${bits} | ${spd} MT/s</b><br>Với ${chips} chip trên thanh: <b>${capGb} GB (${ranks}Rx${bits})</b>. Nạp bằng mạch ngoài hoặc mở RamTest Pro -> SPD &amp; Phần cứng để sinh file .bin.`;
   showVom(gen);
 }
 function showVom(gen) {
   const g = {
-    DDR3: '=== ĐO VOM DDR3 (240-pin) ===\n• Pin 236 (VDDSPD 3.3V): >500 Ω (Chập = tụ cạnh chip SPD 8 chân)\n• Pin 51/54/170 (VDD 1.5V/1.35V): >20 Ω\n• Pin 118 (SCL) & 238 (SDA): Thang Diode ~0.5V cân nhau\n• Nạp 24C02 bằng CH341A (3.3V) hoặc Arduino SPD-RW.',
-    DDR4: '=== ĐO VOM DDR4 (288-pin) ===\n• Pin 284 (VDDSPD 2.5-3.3V): Không chập GND\n• Pin 287/288 (VPP 2.5V): Chập <10Ω -> kiểm tụ hoặc chết DRAM\n• Pin VDD (1.2V): Chập <1.5Ω -> tìm tụ MLCC chạm\n• Pin 141 (SCL) & 285 (SDA): Thang Diode ~0.5V đều nhau\n• Chip EE1004 (512B): Cần chuyển page SPA0(0x36)/SPA1(0x37); khóa RSWP cần xung VHV 9V.',
-    DDR5: '=== ĐO VOM DDR5 (288-pin) ===\n⚠ CẤM kẹp thẳng 3.3V CH341A vào SPD5118/PMIC!\n• Pin 4/5 (VIN_BULK 5V): Chập <5Ω = lỗi tụ nguồn vào hoặc PMIC\n• Cuộn dây L1/L2 PMIC (VDD 1.1V): Chập <1-3Ω = chết chip DRAM\n• Pin 145 (HSCL) & 146 (HSDA): Đường SPD5118 1.0-1.8V\n• Đọc/nạp SPD5118 (1024B): Dùng SPD-Reader-Writer adapter DDR5 hoặc mẹo Dual-Slot SMBus.'
+    DDR3: '=== ĐO VOM DDR3 (240-pin) ===\n- Pin 236 (VDDSPD 3.3V): >500 Ohm (Chập = tụ cạnh chip SPD 8 chân)\n- Pin 51/54/170 (VDD 1.5V/1.35V): >20 Ohm\n- Pin 118 (SCL) & 238 (SDA): Thang Diode ~0.5V cân nhau\n- Nạp 24C02 bằng CH341A (3.3V) hoặc Arduino SPD-RW.',
+    DDR4: '=== ĐO VOM DDR4 (288-pin) ===\n- Pin 284 (VDDSPD 2.5-3.3V): Không chập GND\n- Pin 287/288 (VPP 2.5V): Chập <10 Ohm -> kiểm tụ hoặc chết DRAM\n- Pin VDD (1.2V): Chập <1.5 Ohm -> tìm tụ MLCC chạm\n- Pin 141 (SCL) & 285 (SDA): Thang Diode ~0.5V đều nhau\n- Chip EE1004 (512B): Cần chuyển page SPA0(0x36)/SPA1(0x37); khóa RSWP cần xung VHV 9V.',
+    DDR5: '=== ĐO VOM DDR5 (288-pin) ===\n[CẤM] Không kẹp thẳng 3.3V CH341A vào SPD5118/PMIC!\n- Pin 4/5 (VIN_BULK 5V): Chập <5 Ohm = lỗi tụ nguồn vào hoặc PMIC\n- Cuộn dây L1/L2 PMIC (VDD 1.1V): Chập <1-3 Ohm = chết chip DRAM\n- Pin 145 (HSCL) & 146 (HSDA): Đường SPD5118 1.0-1.8V\n- Đọc/nạp SPD5118 (1024B): Dùng SPD-Reader-Writer adapter DDR5 hoặc mẹo Dual-Slot SMBus.'
   };
   $('vomBox').textContent = g[gen] || g.DDR4;
 }

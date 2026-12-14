@@ -250,7 +250,7 @@ function makeQrSvg(text, pixelSize = 104) {
   const q = 3, full = size + q * 2;
   let path = '';
   for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) if (best[r][c]) path += `M${c + q},${r + q}h1v1h-1z`;
-  return `<svg width="${pixelSize}" height="${pixelSize}" viewBox="0 0 ${full} ${full}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><rect width="${full}" height="${full}" rx="2" fill="#fff"/><path fill="#0f172a" d="${path}"/></svg>`;
+  return `<svg width="${pixelSize}" height="${pixelSize}" viewBox="0 0 ${full} ${full}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><rect width="${full}" height="${full}" rx="1" fill="#fff"/><path fill="#0F1114" d="${path}"/></svg>`;
 }
 
 function renderPublicReportPage(row, relatedRuns = [], baseOrigin = 'https://ramtestpro-reports.bangachieu2.workers.dev', meta = null, serialHist = []) {
@@ -276,23 +276,23 @@ function renderPublicReportPage(row, relatedRuns = [], baseOrigin = 'https://ram
   const bench = p.bench || {};
   const lat = Array.isArray(p.latency) ? p.latency : [];
   const statusTag = p.run_status || (row.total_errors > 0 ? 'FAIL' : (row.whea_errors > 0 ? 'WHEA' : 'PASS'));
-  const scoreColor = row.health_score >= 90 ? '#34d399' : (row.health_score >= 60 ? '#fbbf24' : '#f87171');
+  const scoreColor = row.health_score >= 90 ? '#4AC26B' : (row.health_score >= 60 ? '#E3B341' : '#E84D4A');
   const badChipNames = lanes.map((v, i) => v > 0 ? `C${i + 1} (bit ${i * 8}-${i * 8 + 7}: ${v} lỗi)` : '').filter(Boolean);
   const isLpddr = sticks.some(s => String(s.type || '').toUpperCase().includes('LPDDR'));
   let targetRamNote = '';
   if (row.total_errors > 0 || row.whea_errors > 0) {
     if (isLpddr) {
       const s0 = sticks[0] || {};
-      targetRamNote = `🎯 RAM HÀN ONBOARD (${esc(s0.type || 'LPDDR')} ${esc(s0.speed || '')} MT/s · ${esc(s0.mfg || '')} <code>${esc(s0.part || '')}</code>): Lỗi trên byte lane <b>${esc(badChipNames.join(', ') || 'chưa rõ')}</b>.<br>🔧 <b>Hướng xử lý:</b> Nếu lỗi ít địa chỉ, dùng script <code>bcdedit {badmemory}</code> bên dưới để khóa trang vật lý hỏng; nếu lỗi nặng cả lane, cần khò nhấc/đóng lại chip nhớ tương ứng trên mainboard.`;
+      targetRamNote = `<b>[ONBOARD]</b> RAM HÀN ONBOARD (${esc(s0.type || 'LPDDR')} ${esc(s0.speed || '')} MT/s | ${esc(s0.mfg || '')} <code>${esc(s0.part || '')}</code>): Lỗi trên byte lane <b>${esc(badChipNames.join(', ') || 'chưa rõ')}</b>.<br><b>[Hướng xử lý]</b> Nếu lỗi ít địa chỉ, dùng script <code>bcdedit {badmemory}</code> bên dưới để khóa trang vật lý hỏng; nếu lỗi nặng cả lane, cần đóng/thay chip nhớ tương ứng trên mainboard.`;
     } else if (sticks.length === 1) {
       const s = sticks[0];
-      targetRamNote = `🎯 CHỐT THANH LỖI DUY NHẤT: <b>${esc(s.slot)} — ${esc(s.mb)} MB ${esc(s.type)} ${esc(s.speed)} MT/s · ${esc(s.mfg)} (<code>${esc(s.part)}</code>)</b>` +
-        (badChipNames.length ? `<br>🔎 Vị trí chip lỗi: <b>${esc(badChipNames.join(' · '))}</b> (lưu ý nếu RAM 2 mặt Rank 0/1 cần khò nhiệt ~60°C hoặc test đối xứng để phân biệt mặt trước C vs mặt sau CB).` : '');
+      targetRamNote = `<b>[CHỐT THANH LỖI]</b> <b>${esc(s.slot)} — ${esc(s.mb)} MB ${esc(s.type)} ${esc(s.speed)} MT/s | ${esc(s.mfg)} (<code>${esc(s.part)}</code>)</b>` +
+        (badChipNames.length ? `<br><b>[Vị trí chip lỗi]</b> <b>${esc(badChipNames.join(' | '))}</b> (nếu RAM 2 mặt Rank 0/1 cần test nhiệt ~60°C hoặc test đối xứng để phân biệt mặt trước C vs mặt sau CB).` : '');
     } else if (sticks.length > 1) {
-      const stickList = sticks.map(s => `${esc(s.slot)}: ${esc(s.mb)}MB ${esc(s.mfg)} ${esc(s.part)}`).join(' · ');
-      targetRamNote = `⚠ ĐANG CẮM ${sticks.length} THANH XEN KẼ KÊNH (${stickList}): Windows không phân biệt được thanh nào đang lỗi ở lane <b>${esc(badChipNames.join(', '))}</b>.<br>🔧 <b>Bắt buộc:</b> Tháo ra test <b>TỪNG THANH MỘT</b> để chốt chính xác thanh hỏng trước khi nhấc chip hoặc đổi bảo hành!`;
+      const stickList = sticks.map(s => `${esc(s.slot)}: ${esc(s.mb)}MB ${esc(s.mfg)} ${esc(s.part)}`).join(' | ');
+      targetRamNote = `<b>[CẢNH BÁO]</b> ĐANG CẮM ${sticks.length} THANH XEN KẼ KÊNH (${stickList}): Windows không phân biệt được thanh nào đang lỗi ở lane <b>${esc(badChipNames.join(', '))}</b>.<br><b>[Bắt buộc]</b> Tháo ra test <b>TỪNG THANH MỘT</b> để chốt chính xác thanh hỏng trước khi nhấc chip hoặc đổi bảo hành.`;
     } else {
-      targetRamNote = `🔎 Phát hiện lỗi ở lane <b>${esc(badChipNames.join(', ') || 'chưa rõ')}</b> (SMBIOS không trả danh sách khe RAM — hãy kiểm tra trực tiếp thanh RAM đang gắn trên máy).`;
+      targetRamNote = `<b>[Chip lỗi]</b> Phát hiện lỗi ở lane <b>${esc(badChipNames.join(', ') || 'chưa rõ')}</b> (SMBIOS không trả danh sách khe RAM — kiểm tra trực tiếp thanh RAM đang gắn trên máy).`;
     }
   }
 
@@ -300,18 +300,19 @@ function renderPublicReportPage(row, relatedRuns = [], baseOrigin = 'https://ram
   let svgChips = '';
   for (let side = 0; side < 2; side++) {
     const yOff = side * 105;
-    svgChips += `<text x="14" y="${yOff + 14}" fill="#94a3b8" font-size="11" font-weight="bold">${side === 0 ? 'Mặt trước (Rank 0 — C1 → C8)' : 'Mặt sau (Rank 1 — Cặp DQ đối diện C1B → C8B)'}</text>`;
-    svgChips += `<rect x="10" y="${yOff + 20}" width="820" height="78" rx="8" fill="#0e3026" stroke="#227858" stroke-width="2"/>`;
+    svgChips += `<text x="14" y="${yOff + 14}" fill="#8E97A4" font-size="11" font-weight="600" font-family="Segoe UI">${side === 0 ? 'Mặt trước (Rank 0 — C1..C8)' : 'Mặt sau (Rank 1 — Đối diện C1B..C8B)'}</text>`;
+    svgChips += `<rect x="10" y="${yOff + 20}" width="820" height="78" rx="2" fill="#16261E" stroke="#2E523F" stroke-width="1.5"/>`;
     for (let i = 0; i < 8; i++) {
       const cnt = lanes[i] || 0;
       const suspect = cnt > 0 && (side === 1 || sticks.length > 1);
-      const fill = cnt > 0 ? (suspect ? '#78350f' : '#7f1d1d') : '#161c26';
-      const stroke = cnt > 0 ? (suspect ? '#fbbf24' : '#f87171') : '#34d399';
+      const fill = cnt > 0 ? (suspect ? '#2E2412' : '#2D1416') : '#1B1E24';
+      const stroke = cnt > 0 ? (suspect ? '#E3B341' : '#E84D4A') : '#304A3D';
       const x = 30 + i * 98;
-      svgChips += `<rect x="${x}" y="${yOff + 29}" width="86" height="54" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="2"/>`;
-      svgChips += `<text x="${x + 43}" y="${yOff + 48}" fill="#fff" font-size="13" font-weight="bold" text-anchor="middle">${side === 0 ? 'C' + (i + 1) : 'C' + (i + 1) + 'B'}</text>`;
-      svgChips += `<text x="${x + 43}" y="${yOff + 63}" fill="#cbd5e1" font-size="9.5" text-anchor="middle">bit ${i * 8}-${i * 8 + 7}</text>`;
-      svgChips += `<text x="${x + 43}" y="${yOff + 77}" fill="${cnt > 0 ? (suspect ? '#fde047' : '#fca5a5') : '#6ee7b7'}" font-size="9.5" text-anchor="middle">${cnt > 0 ? cnt + ' lỗi' : 'OK'}</text>`;
+      svgChips += `<rect x="${x}" y="${yOff + 29}" width="86" height="54" rx="1" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`;
+      svgChips += `<circle cx="${x + 6}" cy="${yOff + 77}" r="2" fill="#8E97A4"/>`;
+      svgChips += `<text x="${x + 43}" y="${yOff + 48}" fill="#E8ECF2" font-size="13" font-weight="bold" font-family="Consolas" text-anchor="middle">${side === 0 ? 'C' + (i + 1) : 'C' + (i + 1) + 'B'}</text>`;
+      svgChips += `<text x="${x + 43}" y="${yOff + 63}" fill="#8E97A4" font-size="9.5" font-family="Consolas" text-anchor="middle">bit ${i * 8}-${i * 8 + 7}</text>`;
+      svgChips += `<text x="${x + 43}" y="${yOff + 77}" fill="${cnt > 0 ? (suspect ? '#E3B341' : '#E84D4A') : '#4AC26B'}" font-size="9.5" font-family="Consolas" text-anchor="middle">${cnt > 0 ? cnt + ' lỗi' : 'OK'}</text>`;
     }
   }
 
@@ -321,8 +322,8 @@ function renderPublicReportPage(row, relatedRuns = [], baseOrigin = 'https://ram
     const r = Math.floor(bit / 16), c = bit % 16;
     const bx = 12 + c * 51, by = 6 + r * 28;
     const bad = badBits.has(bit);
-    svgBits += `<rect x="${bx}" y="${by}" width="46" height="22" rx="4" fill="${bad ? '#b91c1c' : '#14532d'}" stroke="${bad ? '#f87171' : '#22c55e'}"/>`;
-    svgBits += `<text x="${bx + 23}" y="${by + 15}" fill="#fff" font-size="10" font-family="Consolas,monospace" font-weight="bold" text-anchor="middle">${String(bit).padStart(2, '0')}</text>`;
+    svgBits += `<rect x="${bx}" y="${by}" width="46" height="22" rx="1" fill="${bad ? '#2D1416' : '#122018'}" stroke="${bad ? '#E84D4A' : '#304A3D'}"/>`;
+    svgBits += `<text x="${bx + 23}" y="${by + 15}" fill="${bad ? '#E8ECF2' : '#4AC26B'}" font-size="10" font-family="Consolas,monospace" font-weight="bold" text-anchor="middle">${String(bit).padStart(2, '0')}</text>`;
   }
 
   // Latency Ladder Bar SVG
@@ -330,66 +331,67 @@ function renderPublicReportPage(row, relatedRuns = [], baseOrigin = 'https://ram
   if (lat.length) {
     const maxNs = Math.max(10, ...lat.map(x => Number(x.ns || 0)));
     const bw = 82, gap = 18;
+    svgLat += `<rect x="0" y="0" width="840" height="165" fill="#0F1114" stroke="#303540" rx="2"/>`;
     lat.forEach((pt, i) => {
       const ns = Number(pt.ns || 0);
-      const h = Math.max(8, Math.round((ns / maxNs) * 105));
-      const x = 24 + i * (bw + gap), y = 128 - h;
-      const col = pt.tier === 'L1 Cache' ? '#38bdf8' : (pt.tier === 'L2 Cache' ? '#3b82f6' : (pt.tier === 'L3 Cache' ? '#fbbf24' : '#34d399'));
-      svgLat += `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="4" fill="${col}"/>`;
-      svgLat += `<text x="${x + bw / 2}" y="${y - 5}" fill="#f1f5f9" font-size="11" font-weight="bold" text-anchor="middle">${ns.toFixed(2)}ns</text>`;
-      svgLat += `<text x="${x + bw / 2}" y="144" fill="#94a3b8" font-size="10.5" text-anchor="middle">${esc(pt.label)}</text>`;
-      svgLat += `<text x="${x + bw / 2}" y="158" fill="${col}" font-size="9.5" font-weight="bold" text-anchor="middle">${esc(pt.tier)}</text>`;
+      const h = Math.max(8, Math.round((ns / maxNs) * 98));
+      const x = 24 + i * (bw + gap), y = 124 - h;
+      const col = pt.tier === 'L1 Cache' ? '#7DAEF8' : (pt.tier === 'L2 Cache' ? '#4A80C4' : (pt.tier === 'L3 Cache' ? '#E3B341' : '#4AC26B'));
+      svgLat += `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="0" fill="${col}"/>`;
+      svgLat += `<text x="${x + bw / 2}" y="${y - 5}" fill="#E8ECF2" font-size="11" font-family="Consolas" font-weight="bold" text-anchor="middle">${ns.toFixed(2)}ns</text>`;
+      svgLat += `<text x="${x + bw / 2}" y="140" fill="#8E97A4" font-size="10.5" font-family="Consolas" text-anchor="middle">${esc(pt.label)}</text>`;
+      svgLat += `<text x="${x + bw / 2}" y="155" fill="${col}" font-size="9.5" font-family="Segoe UI" font-weight="600" text-anchor="middle">${esc(pt.tier)}</text>`;
     });
   }
 
   const sticksHtml = sticks.length
     ? `<table><tr><th>Khe</th><th>Bank</th><th>Dung lượng</th><th>Loại</th><th>Tốc độ</th><th>Hãng</th><th>Mã linh kiện (Part)</th><th>Serial</th><th>Width / Áp</th><th>ECC</th></tr>${sticks
-        .map(s => `<tr><td>${esc(s.slot)}</td><td>${esc(s.bank || '')}</td><td>${esc(s.mb)} MB</td><td>${esc(s.type)}${s.onboard ? ' (Onboard)' : ''}</td><td>${esc(s.speed)} MT/s</td><td>${esc(s.mfg)}</td><td><code>${esc(s.part)}</code></td><td><code>${esc(s.sn || '--')}</code></td><td>${s.dw ? s.dw + '/' + s.tw + 'b' : '--'}${s.volt_mv ? ' · ' + (s.volt_mv / 1000).toFixed(2) + 'V' : ''}</td><td>${s.ecc ? 'Có' : 'Không'}</td></tr>`)
+        .map(s => `<tr><td>${esc(s.slot)}</td><td>${esc(s.bank || '')}</td><td class="num">${esc(s.mb)} MB</td><td>${esc(s.type)}${s.onboard ? ' (Onboard)' : ''}</td><td class="num">${esc(s.speed)} MT/s</td><td>${esc(s.mfg)}</td><td><code>${esc(s.part)}</code></td><td><code>${esc(s.sn || '--')}</code></td><td class="num">${s.dw ? s.dw + '/' + s.tw + 'b' : '--'}${s.volt_mv ? ' | ' + (s.volt_mv / 1000).toFixed(2) + 'V' : ''}</td><td>${s.ecc ? 'Có' : 'Không'}</td></tr>`)
         .join('')}</table>`
     : '<p class="muted">Không đọc được bảng SMBIOS Type 17.</p>';
 
   const rStateKey = (meta && meta.repair_state) ? meta.repair_state : (p.repair_state || 'open');
   const rStateLabel = REPAIR_STATES[rStateKey] || REPAIR_STATES.open;
   const rNoteTxt = (meta && meta.tech_note) ? meta.tech_note : (p.tech_note || '');
-  const repairMetaHtml = `<div style="margin-top:8px;padding:8px 12px;border-radius:8px;background:rgba(15,23,42,.8);border:1px solid #243554;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-    <span class="pill ${rStateKey === 'warranty_done' || rStateKey === 'chip_replaced' || rStateKey === 'pfn_locked' ? 'ok' : 'warn'}" id="repBadge">🛠️ ${esc(rStateLabel)}</span>
+  const repairMetaHtml = `<div style="margin-top:8px;padding:8px 12px;border-radius:2px;background:#0F1114;border:1px solid #303540;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+    <span class="pill ${rStateKey === 'warranty_done' || rStateKey === 'chip_replaced' || rStateKey === 'pfn_locked' ? 'ok' : 'warn'}" id="repBadge">${esc(rStateLabel)}</span>
     <span id="repNote" class="muted">${rNoteTxt ? esc(rNoteTxt) : 'Chưa có ghi chú kỹ thuật viên.'}</span>
     <span id="repEditBox" style="margin-left:auto;display:none;gap:6px;align-items:center;flex-wrap:wrap" class="actions">
-      <select id="selRepState" style="background:#0f172a;color:#f1f5f9;border:1px solid #334155;padding:4px 8px;border-radius:6px;font-size:12px">
+      <select id="selRepState" style="background:#14161A;color:#E8ECF2;border:1px solid #303540;padding:4px 8px;border-radius:2px;font-size:12px">
         ${Object.entries(REPAIR_STATES).map(([k, v]) => `<option value="${k}"${k === rStateKey ? ' selected' : ''}>${esc(v)}</option>`).join('')}
       </select>
-      <input id="inpRepNote" value="${esc(rNoteTxt)}" placeholder="Ghi chú sửa chữa / tem BH..." style="background:#0f172a;color:#f1f5f9;border:1px solid #334155;padding:4px 8px;border-radius:6px;font-size:12px;width:190px">
-      <button class="btn sec" style="padding:4px 10px;font-size:12px" onclick="saveRepairMeta()">💾 Lưu</button>
+      <input id="inpRepNote" value="${esc(rNoteTxt)}" placeholder="Ghi chú sửa chữa / tem BH..." style="background:#14161A;color:#E8ECF2;border:1px solid #303540;padding:4px 8px;border-radius:2px;font-size:12px;width:190px">
+      <button class="btn sec" style="padding:4px 10px;font-size:12px" onclick="saveRepairMeta()">Lưu</button>
     </span>
   </div>`;
 
   const serialHistHtml = Array.isArray(serialHist) && serialHist.length > 0
-    ? `<div class="card"><h2>🔁 Lịch sử thanh RAM theo Serial Number (Phát hiện tái bảo hành / Đổi máy)</h2>
+    ? `<div class="card"><h2>Lịch sử thanh RAM theo Serial Number (Phát hiện tái bảo hành / Đổi máy)</h2>
       <div class="tbl-wrap"><table><tr><th>Serial Number</th><th>Mã phiếu</th><th>Thời gian</th><th>Máy</th><th>Chip lỗi</th><th>Tổng lỗi</th></tr>${serialHist
-        .map(h => `<tr><td><code>${esc(h.sn)}</code></td><td><a href="/r/${esc(h.share_code)}">${esc(h.share_code)}</a></td><td>${new Date(h.created_at * 1000).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</td><td>${esc(h.model)}</td><td><b>${esc(h.bad_chips || 'OK')}</b></td><td class="${h.total_errors > 0 ? 'err' : 'ok'}">${h.total_errors}</td></tr>`)
+        .map(h => `<tr><td><code>${esc(h.sn)}</code></td><td><a href="/r/${esc(h.share_code)}">${esc(h.share_code)}</a></td><td class="num">${new Date(h.created_at * 1000).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</td><td>${esc(h.model)}</td><td><b>${esc(h.bad_chips || 'OK')}</b></td><td class="num ${h.total_errors > 0 ? 'err' : 'ok'}">${h.total_errors}</td></tr>`)
         .join('')}</table></div></div>`
     : '';
 
   const spdDumpHtml = spdDump
-    ? `<h3 style="color:#7dd3fc;margin:14px 0 6px;font-size:14px">Phân tích chuyên sâu file Dump SPD (<code>${esc(spdDump.file || 'dump.bin')}</code>)</h3>
+    ? `<h3 style="color:#7DAEF8;margin:14px 0 6px;font-size:13.5px">Phân tích chuyên sâu file Dump SPD (<code>${esc(spdDump.file || 'dump.bin')}</code>)</h3>
       <div class="tbl-wrap"><table><tr><th>Chuẩn / Dạng</th><th>Hãng Module</th><th>Hãng Die Chip</th><th>Part Number</th><th>Cấu trúc (Geometry)</th><th>Timing JEDEC</th><th>Profile</th><th>CRC-16</th></tr>
       <tr><td><b>${esc(spdDump.gen)} ${esc(spdDump.mod_type)}</b> (${esc(spdDump.volt)})</td><td>${esc(spdDump.mod_mfg)}</td><td><b>${esc(spdDump.die_mfg)}</b></td><td><code>${esc(spdDump.part)}</code></td><td>${esc(spdDump.geom)}</td><td>${esc(spdDump.timing)}</td><td>${esc(spdDump.profile)}</td><td class="${spdDump.crc_ok ? 'ok' : 'err'}">${esc(spdDump.crc_text)}</td></tr></table></div>` +
-      (Array.isArray(spdDump.linter) && spdDump.linter.length ? spdDump.linter.map(w => `<p class="warn">⚠ [Linter] ${esc(w)}</p>`).join('') : '')
+      (Array.isArray(spdDump.linter) && spdDump.linter.length ? spdDump.linter.map(w => `<p class="warn">[Linter] ${esc(w)}</p>`).join('') : '')
     : '';
 
   const spdHtml = `<div class="card"><h2>Kiểm tra SPD / Firmware RAM (SMBIOS Integrity &amp; JEDEC Dump)</h2>${
     spdWarns.length
-      ? spdWarns.map(w => `<p class="warn">⚠ ${esc(w)}</p>`).join('')
-      : `<p class="ok">✓ SPD / SMBIOS bình thường — Đọc đủ thông số thanh RAM, không phát hiện lệch dung lượng hay tốc độ 0 MT/s.</p>`
+      ? spdWarns.map(w => `<p class="warn">[Cảnh báo] ${esc(w)}</p>`).join('')
+      : `<p class="ok">[OK] SPD / SMBIOS bình thường — Đọc đủ thông số thanh RAM, không phát hiện lệch dung lượng hay tốc độ 0 MT/s.</p>`
   }${spdDumpHtml}${
     (spdWarns.length || (spdDump && !spdDump.crc_ok))
-      ? `<p class="muted" style="margin-top:10px">💡 <b>Hướng dẫn nạp lại SPD/FW khi lỗi:</b> Dùng mạch nạp SPD ngoài (Arduino <a href="https://github.com/1a2m3/SPD-Reader-Writer" target="_blank">SPD-Reader-Writer</a>, RT809H hoặc CH341A + đế chuyển), sửa CRC-16 trực tiếp trong <a href="/">SPD/FW Lab</a> hoặc đọc file <code>.bin</code> từ thanh RAM <b>cùng mã Part Number</b> còn sống rồi nạp sang (thay chip EEPROM mới nếu bị khóa ghi PSWP).</p>`
+      ? `<p class="muted" style="margin-top:10px"><b>[Khuyến nghị nạp SPD/FW]</b> Dùng mạch nạp SPD ngoài (Arduino <a href="https://github.com/1a2m3/SPD-Reader-Writer" target="_blank">SPD-Reader-Writer</a>, RT809H hoặc CH341A + đế chuyển), sửa CRC-16 trực tiếp trong <a href="/">SPD/FW Lab</a> hoặc đọc file <code>.bin</code> từ thanh RAM <b>cùng mã Part Number</b> còn sống rồi nạp sang (thay chip EEPROM mới nếu bị khóa ghi PSWP).</p>`
       : ''
   }</div>`;
 
   const dimmLocHtml = dimmLoc && (dimmLoc.ch_a + dimmLoc.ch_b > 0 || dimmLoc.verdict)
-    ? `<div class="card"><h2>Định vị Kênh / Rank / Bank / Row (Giải mã địa chỉ vật lý → DIMM)</h2>
-      <p><b>Hồ sơ IMC:</b> ${esc(dimmLoc.profile || '--')} · <b>Độ tin cậy:</b> <span class="${dimmLoc.conf_col === 'ok' ? 'ok' : (dimmLoc.conf_col === 'err' ? 'err' : 'warn')}">${esc(dimmLoc.conf || '--')}</span> · <b>Kênh A / B:</b> ${esc(dimmLoc.ch_a || 0)} / ${esc(dimmLoc.ch_b || 0)} · <b>Rank 0 / 1:</b> ${esc(dimmLoc.r0 || 0)} / ${esc(dimmLoc.r1 || 0)}</p>
+    ? `<div class="card"><h2>Định vị Kênh / Rank / Bank / Row (Giải mã địa chỉ vật lý - DIMM)</h2>
+      <p><b>Hồ sơ IMC:</b> ${esc(dimmLoc.profile || '--')} | <b>Độ tin cậy:</b> <span class="${dimmLoc.conf_col === 'ok' ? 'ok' : (dimmLoc.conf_col === 'err' ? 'err' : 'warn')}">${esc(dimmLoc.conf || '--')}</span> | <b>Kênh A / B:</b> <span class="num">${esc(dimmLoc.ch_a || 0)} / ${esc(dimmLoc.ch_b || 0)}</span> | <b>Rank 0 / 1:</b> <span class="num">${esc(dimmLoc.r0 || 0)} / ${esc(dimmLoc.r1 || 0)}</span></p>
       <p class="${dimmLoc.conf_col === 'err' ? 'err' : 'warn'}">${esc(dimmLoc.verdict || '')}</p></div>`
     : '';
 
@@ -412,29 +414,30 @@ function renderPublicReportPage(row, relatedRuns = [], baseOrigin = 'https://ram
         if (pt.r != null) rPts.push(`${x},${(140 - ((pt.r - minT) / Math.max(1, maxT - minT)) * 115).toFixed(1)}`);
       });
       svgTherm = `<svg width="100%" viewBox="0 0 840 165" xmlns="http://www.w3.org/2000/svg" style="margin-top:8px">
-        <rect x="40" y="20" width="760" height="120" fill="#0f172a" stroke="#243554"/>
-        ${pts[pts.length - 1].e > 0 ? `<polyline fill="none" stroke="#f87171" stroke-width="2.4" points="${ePts.join(' ')}"/>` : ''}
-        ${cPts.length >= 2 ? `<polyline fill="none" stroke="#fbbf24" stroke-width="2.2" points="${cPts.join(' ')}"/>` : ''}
-        ${rPts.length >= 2 ? `<polyline fill="none" stroke="#38bdf8" stroke-width="2.4" points="${rPts.join(' ')}"/>` : ''}
-        <text x="46" y="14" fill="#fbbf24" font-size="11">● CPU °C</text>
-        <text x="118" y="14" fill="#38bdf8" font-size="11">● RAM °C</text>
-        <text x="190" y="14" fill="#f87171" font-size="11">● Lỗi tích lũy (max ${maxE})</text>
-        <text x="40" y="156" fill="#94a3b8" font-size="10">0s</text>
-        <text x="772" y="156" fill="#94a3b8" font-size="10">${Math.round(maxS)}s</text>
+        <rect x="40" y="20" width="760" height="120" fill="#0F1114" stroke="#303540"/>
+        <line x1="40" y1="50" x2="800" y2="50" stroke="#242933" stroke-dasharray="2,4"/><line x1="40" y1="80" x2="800" y2="80" stroke="#242933" stroke-dasharray="2,4"/><line x1="40" y1="110" x2="800" y2="110" stroke="#242933" stroke-dasharray="2,4"/>
+        ${pts[pts.length - 1].e > 0 ? `<polyline fill="none" stroke="#E84D4A" stroke-width="2.0" points="${ePts.join(' ')}"/>` : ''}
+        ${cPts.length >= 2 ? `<polyline fill="none" stroke="#E3B341" stroke-width="1.8" points="${cPts.join(' ')}"/>` : ''}
+        ${rPts.length >= 2 ? `<polyline fill="none" stroke="#7DAEF8" stroke-width="2.0" points="${rPts.join(' ')}"/>` : ''}
+        <rect x="42" y="6" width="8" height="8" fill="#E3B341"/><text x="54" y="14" fill="#E3B341" font-size="11" font-family="Segoe UI">CPU °C</text>
+        <rect x="110" y="6" width="8" height="8" fill="#7DAEF8"/><text x="122" y="14" fill="#7DAEF8" font-size="11" font-family="Segoe UI">RAM °C</text>
+        <rect x="180" y="6" width="8" height="8" fill="#E84D4A"/><text x="192" y="14" fill="#E84D4A" font-size="11" font-family="Segoe UI">Lỗi tích lũy (max ${maxE})</text>
+        <text x="40" y="156" fill="#8E97A4" font-size="10" font-family="Consolas">0s</text>
+        <text x="772" y="156" fill="#8E97A4" font-size="10" font-family="Consolas">${Math.round(maxS)}s</text>
       </svg>`;
     }
     const cRange = therm.cpu_max != null ? `${Math.round(therm.cpu_min)}–${Math.round(therm.cpu_max)}°C` : '--';
     const rRange = therm.ram_max != null ? `${Math.round(therm.ram_min)}–${Math.round(therm.ram_max)}°C` : '--';
     const vTxt = `${therm.vcore_max != null ? Number(therm.vcore_max).toFixed(2) + 'V' : '--'} / ${therm.vdimm_max != null ? Number(therm.vdimm_max).toFixed(2) + 'V' : '--'}`;
     thermHtml = `<div class="card"><h2>Nhiệt độ &amp; Điện áp trong lúc test (Phân biệt Lỗi Nóng vs Lỗi Cứng)</h2>
-      <p><b>Nguồn:</b> ${esc(therm.source || '--')} · <b>Phân loại:</b> <span class="${therm.col === 'ok' ? 'ok' : (therm.col === 'err' ? 'err' : 'warn')}">${esc(therm.cls || '--')}</span> · <b>CPU:</b> ${cRange} · <b>RAM:</b> ${rRange} · <b>Vcore/VDIMM:</b> ${vTxt}</p>
+      <p><b>Nguồn:</b> ${esc(therm.source || '--')} | <b>Phân loại:</b> <span class="${therm.col === 'ok' ? 'ok' : (therm.col === 'err' ? 'err' : 'warn')}">${esc(therm.cls || '--')}</span> | <b>CPU:</b> <span class="num">${cRange}</span> | <b>RAM:</b> <span class="num">${rRange}</span> | <b>Vcore/VDIMM:</b> <span class="num">${vTxt}</span></p>
       <p>${esc(therm.verdict || '')}</p>${svgTherm}</div>`;
   }
 
   const wheaHtml = `<div class="card"><h2>Nhật ký phần cứng Windows (WHEA-Logger / ECC)</h2>${
     row.whea_errors > 0
       ? `<p class="err">Phát hiện ${row.whea_errors} sự kiện WHEA/ECC trong lúc kiểm tra:</p><pre>${esc(wheaMsgs.join('\n') || 'Có sự kiện WHEA trong Event Viewer (System).')}</pre>`
-      : `<p class="ok">✓ 0 sự kiện lỗi phần cứng WHEA/ECC được ghi nhận.</p>`
+      : `<p class="ok">[OK] 0 sự kiện lỗi phần cứng WHEA/ECC được ghi nhận.</p>`
   }</div>`;
 
   const bsodHtml = bsodInfo
@@ -465,61 +468,65 @@ function renderPublicReportPage(row, relatedRuns = [], baseOrigin = 'https://ram
 
   const relatedHtml = relatedRuns.length > 1
     ? `<div class="card"><h2>Lịch sử đối chiếu (Trước / Sau — cùng Mã ca hoặc Máy)</h2><table><tr><th>Mã báo cáo</th><th>Thời gian</th><th>Độ phủ</th><th>Lỗi / WHEA</th><th>Điểm</th><th>Phân loại</th></tr>${relatedRuns
-        .map(r => `<tr${r.share_code === row.share_code ? ' style="background:#1e3a5f"' : ''}><td><a href="/r/${esc(r.share_code)}">${esc(r.share_code)}</a>${r.share_code === row.share_code ? ' (Đang xem)' : ''}</td><td>${new Date(r.created_at * 1000).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</td><td>${r.tested_mb} MB (${Number(r.coverage_pct || 0).toFixed(0)}%)</td><td class="${r.total_errors > 0 ? 'err' : 'ok'}">${r.total_errors} / ${r.whea_errors}</td><td><b>${r.health_score}/100</b></td><td>${esc(r.classification)}</td></tr>`)
+        .map(r => `<tr${r.share_code === row.share_code ? ' style="background:#1F2B3E"' : ''}><td><a href="/r/${esc(r.share_code)}">${esc(r.share_code)}</a>${r.share_code === row.share_code ? ' (Đang xem)' : ''}</td><td class="num">${new Date(r.created_at * 1000).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</td><td class="num">${r.tested_mb} MB (${Number(r.coverage_pct || 0).toFixed(0)}%)</td><td class="num ${r.total_errors > 0 ? 'err' : 'ok'}">${r.total_errors} / ${r.whea_errors}</td><td class="num"><b>${r.health_score}/100</b></td><td>${esc(r.classification)}</td></tr>`)
         .join('')}</table></div>`
     : '';
 
   const dt = new Date((row.created_at || 0) * 1000).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
 
   return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Báo cáo RAM ${esc(row.share_code)} · RamTest Pro</title>
+  <title>Báo cáo RAM ${esc(row.share_code)} | RamTest Pro</title>
   <style>
   *{box-sizing:border-box}
-  body{margin:0;background:radial-gradient(ellipse 80% 300px at 50% -60px,rgba(56,189,248,.12),transparent 70%),#070c17;color:#f1f5f9;font:14px/1.55 "Segoe UI",system-ui,sans-serif;padding:20px}
-  .wrap{max-width:1080px;margin:auto}
-  .hero{background:#131e33;border:1px solid #243554;border-radius:14px;padding:18px 20px;margin-bottom:16px;display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;box-shadow:0 8px 24px rgba(0,0,0,.25)}
-  .card{background:#131e33;border:1px solid #243554;border-radius:14px;padding:18px 20px;margin-bottom:14px;box-shadow:0 6px 20px rgba(0,0,0,.2)}
-  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:12px;margin-bottom:16px}
-  .kpi{background:#0f172a;border:1px solid #243554;border-radius:12px;padding:14px;position:relative;overflow:hidden}
-  .kpi::before{content:"";position:absolute;top:0;left:0;right:0;height:3px;background:var(--accent,#38bdf8)}
-  .kpi small{color:#94a3b8;display:block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}.kpi b{display:block;font-size:21px;color:#38bdf8;margin:3px 0}
-  h1,h2{color:#38bdf8;margin:0 0 10px}h1{font-size:21px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}h2{font-size:16px}
-  table{width:100%;border-collapse:collapse;margin-top:6px}th,td{border:1px solid #223352;padding:8px 10px;text-align:left;font-size:12.5px}th{background:#0f172a;color:#94a3b8;font-size:11.5px;text-transform:uppercase}
-  .tbl-wrap{overflow-x:auto}.ok{color:#34d399;font-weight:bold}.err{color:#f87171;font-weight:bold}.warn{color:#fbbf24;font-weight:bold}.muted{color:#94a3b8}
-  .pill{padding:3px 10px;border-radius:999px;font-size:12px;font-weight:800}.pill.ok{background:rgba(16,185,129,.16);border:1px solid rgba(52,211,153,.4)}.pill.err{background:rgba(239,68,68,.18);border:1px solid rgba(248,113,113,.45)}
-  pre{background:#0f172a;border:1px solid #243554;padding:12px;border-radius:9px;overflow:auto;color:#34d399;font-size:12px}
-  a{color:#38bdf8;text-decoration:none;font-weight:600}code{color:#7dd3fc;background:rgba(15,23,42,.85);padding:1px 5px;border-radius:4px}
-  .actions{display:flex;gap:8px;flex-wrap:wrap}.btn{background:linear-gradient(135deg,#0284c7,#38bdf8);color:#071120;border:none;padding:8px 14px;border-radius:9px;font-weight:700;cursor:pointer;font-size:13px}.btn.sec{background:#1e293b;border:1px solid #334155;color:#f1f5f9}
-  @media print{.actions{display:none}body{background:#fff;color:#000}.hero,.card,.kpi,pre{background:#fff;border-color:#ccc;color:#000;box-shadow:none}th{background:#f1f5f9;color:#000}body.compact-slip .hide-slip{display:none!important}}
+  body{margin:0;background:#14161A;color:#E8ECF2;font:13.5px/1.5 "Segoe UI",system-ui,sans-serif;padding:18px}
+  .wrap{max-width:1100px;margin:auto}
+  .hero{background:#0F1114;border:1px solid #303540;border-radius:3px;padding:16px 18px;margin-bottom:14px;display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap}
+  .card{background:#1B1E24;border:1px solid #303540;border-radius:3px;padding:16px 18px;margin-bottom:14px}
+  .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:#303540;border:1px solid #303540;border-radius:3px;overflow:hidden;margin-bottom:14px}
+  .kpi{background:#0F1114;padding:12px 14px;border-left:2px solid var(--accent,#7DAEF8)}
+  .kpi small{color:#8E97A4;display:block;font-size:11.5px;font-weight:600}
+  .kpi b{display:block;font:700 20px/1.2 Consolas,"Cascadia Mono",monospace;font-variant-numeric:tabular-nums;color:#E8ECF2;margin:3px 0}
+  h1{color:#E8ECF2;font-size:19px;margin:0 0 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  h2{color:#7DAEF8;font-size:15px;margin:0 0 10px;padding-bottom:6px;border-bottom:1px solid #303540}
+  table{width:100%;border-collapse:collapse;margin-top:6px}th,td{border:1px solid #303540;padding:7px 9px;text-align:left;font-size:12.5px}th{background:#0F1114;color:#8E97A4;font-size:11.5px;font-weight:600}
+  .tbl-wrap{overflow-x:auto}.ok{color:#4AC26B;font-weight:bold}.err{color:#E84D4A;font-weight:bold}.warn{color:#E3B341;font-weight:bold}.muted{color:#8E97A4}
+  .num,code,pre{font-family:Consolas,"Cascadia Mono",monospace;font-variant-numeric:tabular-nums}
+  .pill{padding:2px 8px;border-radius:2px;font:700 11.5px/1.3 Consolas,monospace;border:1px solid #303540}.pill.ok{background:#122018;color:#4AC26B;border-color:#2D593D}.pill.err{background:#2D1416;color:#E84D4A;border-color:#692B2B}.pill.warn{background:#2B2212;color:#E3B341;border-color:#61491C}
+  pre{background:#0F1114;border:1px solid #303540;padding:11px;border-radius:2px;overflow:auto;color:#4AC26B;font-size:12px}
+  a{color:#7DAEF8;text-decoration:none;font-weight:600}code{color:#7DAEF8;background:#0F1114;border:1px solid #303540;padding:1px 5px;border-radius:2px}
+  .actions{display:flex;gap:8px;flex-wrap:wrap}.btn{background:#1F57B8;color:#fff;border:1px solid #3B76D9;padding:7px 13px;border-radius:2px;font-weight:600;cursor:pointer;font-size:12.5px}.btn.sec{background:#1B1E24;border:1px solid #303540;color:#E8ECF2}
+  .note-box{background:#0F1114;border:1px solid #303540;border-left:2px solid #E84D4A;padding:10px 12px;border-radius:2px;margin:10px 0}
+  @media(max-width:860px){.grid{grid-template-columns:1fr 1fr}}
+  @media print{.actions{display:none}body{background:#fff;color:#000}.hero,.card,.kpi,.note-box,pre{background:#fff;border-color:#cbd5e1;color:#000}.grid{background:#cbd5e1;border-color:#cbd5e1}th{background:#f1f5f9;color:#000}h1,h2,.kpi b{color:#000}body.compact-slip .hide-slip{display:none!important}}
   </style></head><body><div class="wrap">
   <div class="hero">
     <div style="flex:1;min-width:260px">
-      <h1>Báo cáo chẩn đoán RAM · <code>${esc(row.share_code)}</code> <span class="pill ${row.total_errors === 0 ? 'ok' : 'err'}">${esc(statusTag)}</span></h1>
-      <div class="muted">${row.case_id ? 'Mã ca: <b>' + esc(row.case_id) + '</b> · ' : ''}Máy: <b>${esc(row.model)}</b> · CPU: <b>${esc(row.cpu)}</b> · ${esc(row.os)} · ${dt} · v${esc(row.version)}</div>
+      <h1>Báo cáo chẩn đoán RAM | <code>${esc(row.share_code)}</code> <span class="pill ${row.total_errors === 0 ? 'ok' : 'err'}">${esc(statusTag)}</span></h1>
+      <div class="muted">${row.case_id ? 'Mã ca: <b>' + esc(row.case_id) + '</b> | ' : ''}Máy: <b>${esc(row.model)}</b> | CPU: <b>${esc(row.cpu)}</b> | ${esc(row.os)} | <span class="num">${dt}</span> | <span class="num">v${esc(row.version)}</span></div>
       <div class="actions" style="margin-top:10px">
-        <button class="btn sec" onclick="const b=new Blob([document.documentElement.outerHTML],{type:'text/html'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='BaoCao_RAM_${esc(row.share_code)}.html';a.click()">⬇ Tải HTML</button>
+        <button class="btn sec" onclick="const b=new Blob([document.documentElement.outerHTML],{type:'text/html'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='BaoCao_RAM_${esc(row.share_code)}.html';a.click()">Tải HTML</button>
         <button class="btn sec" onclick="navigator.clipboard&&navigator.clipboard.writeText(location.href);this.textContent='Đã copy!'">Copy Link</button>
-        <button class="btn sec" onclick="document.body.classList.add('compact-slip');window.print();setTimeout(()=>document.body.classList.remove('compact-slip'),500)">🏷️ In Phiếu QR (1 trang)</button>
+        <button class="btn sec" onclick="document.body.classList.add('compact-slip');window.print();setTimeout(()=>document.body.classList.remove('compact-slip'),500)">In Phiếu QR (1 trang)</button>
         <button class="btn" onclick="document.body.classList.remove('compact-slip');window.print()">In / Lưu PDF</button>
       </div>
     </div>
-    ${qrSvg ? `<div style="text-align:center;flex:0 0 auto">${qrSvg}<div style="font-size:11px;color:#7dd3fc;font-weight:700;margin-top:3px">${esc(row.share_code)}</div></div>` : ''}
+    ${qrSvg ? `<div style="text-align:center;flex:0 0 auto">${qrSvg}<div style="font-size:11px;color:#7DAEF8;font-weight:700;font-family:Consolas,monospace;margin-top:3px">${esc(row.share_code)}</div></div>` : ''}
     <div style="flex-basis:100%">${repairMetaHtml}</div>
   </div>
   <div class="grid">
     <div class="kpi" style="--accent:${scoreColor}"><small>Điểm sức khỏe RAM</small><b style="color:${scoreColor}">${row.health_score} / 100</b><small>${esc(p.mode || 'MAX 100%')}</small></div>
-    <div class="kpi" style="--accent:#38bdf8"><small>Độ phủ RAM vật lý</small><b>${row.tested_mb} MB (${Number(row.coverage_pct || 0).toFixed(0)}%)</b><small>Tổng ${Number(row.total_gb || 0).toFixed(1)} GB${p.reclaimed_mb > 0 ? ' · Dọn +' + p.reclaimed_mb + ' MB' : ''}</small></div>
-    <div class="kpi" style="--accent:#818cf8"><small>Tốc độ TB / Thời lượng</small><b style="color:#818cf8">${Number(p.avg_speed || 0).toFixed(0)} MB/s</b><small>Thời gian: ${fmtDur(p.duration_sec)}</small></div>
-    <div class="kpi" style="--accent:${row.total_errors + row.whea_errors === 0 ? '#34d399' : '#f87171'}"><small>Tổng lỗi / WHEA-ECC</small><b style="color:${row.total_errors + row.whea_errors === 0 ? '#34d399' : '#f87171'}">${row.total_errors} / ${row.whea_errors}</b><small>${p.cache_bypass ? 'AVX2/MOVNTI+CLFLUSH' : 'Managed'} · ${p.awe_active ? 'AWE Physical' : 'VirtualAlloc'}</small></div>
+    <div class="kpi" style="--accent:#7DAEF8"><small>Độ phủ RAM vật lý</small><b>${row.tested_mb} MB (${Number(row.coverage_pct || 0).toFixed(0)}%)</b><small>Tổng ${Number(row.total_gb || 0).toFixed(1)} GB${p.reclaimed_mb > 0 ? ' | Dọn +' + p.reclaimed_mb + ' MB' : ''}</small></div>
+    <div class="kpi" style="--accent:#7DAEF8"><small>Tốc độ TB / Thời lượng</small><b>${Number(p.avg_speed || 0).toFixed(0)} MB/s</b><small>Thời gian: ${fmtDur(p.duration_sec)}</small></div>
+    <div class="kpi" style="--accent:${row.total_errors + row.whea_errors === 0 ? '#4AC26B' : '#E84D4A'}"><small>Tổng lỗi / WHEA-ECC</small><b style="color:${row.total_errors + row.whea_errors === 0 ? '#4AC26B' : '#E84D4A'}">${row.total_errors} / ${row.whea_errors}</b><small>${p.cache_bypass ? 'AVX2/MOVNTI+CLFLUSH' : 'Managed'} | ${p.awe_active ? 'AWE Physical' : 'VirtualAlloc'}</small></div>
   </div>
   <div class="card">
     <h2>1. Kết luận, Định vị thanh/chip lỗi &amp; Khuyến nghị</h2>
     <p class="${row.total_errors === 0 ? 'ok' : 'err'}">${esc(row.verdict)}</p>
-    ${targetRamNote ? `<div style="background:#0f172a;border-left:4px solid #f87171;padding:10px 12px;border-radius:6px;margin:10px 0">${targetRamNote}</div>` : ''}
-    <p>Phân loại: <b>${esc(row.classification)}</b>${p.on_battery ? ' · <span class="warn">⚠ Cảnh báo: Máy test khi đang dùng Pin</span>' : ''}</p>
-    ${addrFault && addrFault.suspect ? `<div style="background:#450a0a;border-left:4px solid #f87171;padding:10px 12px;border-radius:6px;margin:8px 0"><b>${esc(addrFault.summary)}</b></div>` : ''}
-    ${xmpCheck && xmpCheck.oc ? `<div style="background:#451a03;border-left:4px solid #fbbf24;padding:10px 12px;border-radius:6px;margin:8px 0">${esc(xmpCheck.summary)}</div>` : ''}
-    ${treeSteps.length ? `<div style="background:#0f172a;border:1px solid #38bdf8;border-radius:8px;padding:10px 14px;margin:10px 0"><b style="color:#38bdf8">🧭 Cây quyết định xử lý từng bước (Decision Tree):</b>${treeSteps.map(st => `<div style="margin-top:4px">${esc(st)}</div>`).join('')}</div>` : ''}
+    ${targetRamNote ? `<div class="note-box">${targetRamNote}</div>` : ''}
+    <p>Phân loại: <b>${esc(row.classification)}</b>${p.on_battery ? ' | <span class="warn">[Cảnh báo] Máy test khi đang dùng Pin</span>' : ''}</p>
+    ${addrFault && addrFault.suspect ? `<div class="note-box" style="background:#1F1315"><b>${esc(addrFault.summary)}</b></div>` : ''}
+    ${xmpCheck && xmpCheck.oc ? `<div class="note-box" style="background:#1A1710;border-left-color:#E3B341">${esc(xmpCheck.summary)}</div>` : ''}
+    ${treeSteps.length ? `<div class="note-box" style="border-left-color:#7DAEF8"><b style="color:#7DAEF8">[Quyết định xử lý]</b>${treeSteps.map(st => `<div style="margin-top:4px">${esc(st)}</div>`).join('')}</div>` : ''}
     ${details.map(d => `<p>${esc(d)}</p>`).join('')}
     ${recs.map(r => `<p class="warn">${esc(r)}</p>`).join('')}
   </div>
@@ -535,15 +542,15 @@ function renderPublicReportPage(row, relatedRuns = [], baseOrigin = 'https://ram
     <svg width="100%" viewBox="0 0 840 120" xmlns="http://www.w3.org/2000/svg" style="margin-top:8px">${svgBits}</svg>
   </div>
   <div class="card hide-slip">
-    <h2>3. Hiệu năng: Băng thông (GB/s) &amp; Độ trễ Pointer-Chasing (L1 → DRAM)</h2>
+    <h2>3. Hiệu năng: Băng thông (GB/s) &amp; Độ trễ Pointer-Chasing (L1 - L3 - DRAM)</h2>
     <div class="tbl-wrap"><table><tr><th>Write (AVX2/MOVNTI)</th><th>Read (64-bit)</th><th>Copy</th><th>Lý thuyết SMBIOS</th></tr>
-    <tr><td><b>${Number(bench.write || 0).toFixed(2)} GB/s</b></td><td><b>${Number(bench.read || 0).toFixed(2)} GB/s</b></td><td><b>${Number(bench.copy || 0).toFixed(2)} GB/s</b></td><td>~${Number(bench.theory || 0).toFixed(1)} GB/s</td></tr></table></div>
+    <tr><td class="num"><b>${Number(bench.write || 0).toFixed(2)} GB/s</b></td><td class="num"><b>${Number(bench.read || 0).toFixed(2)} GB/s</b></td><td class="num"><b>${Number(bench.copy || 0).toFixed(2)} GB/s</b></td><td class="num">~${Number(bench.theory || 0).toFixed(1)} GB/s</td></tr></table></div>
     ${svgLat ? `<svg width="100%" viewBox="0 0 840 165" xmlns="http://www.w3.org/2000/svg" style="margin-top:12px">${svgLat}</svg>` : ''}
   </div>
   <div class="card"><h2>4. Thông số thanh RAM (SMBIOS Type 17)</h2><div class="tbl-wrap">${sticksHtml}</div></div>
   <div class="card hide-slip"><h2>5. Chi tiết các bài test (${patterns.length} lượt)</h2><div class="tbl-wrap">${patternsHtml}</div></div>
   <div class="hide-slip">${wheaHtml}${errorsHtml}${badMemHtml}</div>
-  <p class="muted" style="text-align:center">RamTest Pro · TRUONGPHAT · <a href="/">← Quay lại Trung tâm Sổ lỗi &amp; Mọi lần test</a></p>
+  <p class="muted" style="text-align:center">RamTest Pro | TRUONGPHAT | <a href="/">Quay lại Trung tâm Sổ lỗi &amp; Mọi lần test</a></p>
   <script>
   const _tok = (location.hash.match(/k=([a-f0-9]{16,64})/i) || [])[1] || '';
   if (_tok) { const b = document.getElementById('repEditBox'); if (b) b.style.display = 'flex'; }
@@ -557,7 +564,7 @@ function renderPublicReportPage(row, relatedRuns = [], baseOrigin = 'https://ram
       body: JSON.stringify({ share_code: '${esc(row.share_code)}', edit_token: _tok, repair_state: st, tech_note: note })
     });
     if (res.ok) {
-      document.getElementById('repBadge').textContent = '🛠️ ' + document.getElementById('selRepState').selectedOptions[0].textContent;
+      document.getElementById('repBadge').textContent = document.getElementById('selRepState').selectedOptions[0].textContent;
       document.getElementById('repNote').textContent = note || 'Chưa có ghi chú kỹ thuật viên.';
     } else {
       alert('Không lưu được (token không khớp).');
@@ -577,7 +584,7 @@ export async function handle(req, env, page) {
 
   if (req.method === 'GET' && path === '/v1/config') {
     return Response.json(
-      { latest_version: '2.8.0', notice: '', telemetry_enabled: true },
+      { latest_version: '2.9.0', notice: '', telemetry_enabled: true },
       { headers: HEADERS }
     );
   }

@@ -1628,43 +1628,54 @@ namespace RamTestPro
             sb.AppendLine("<!DOCTYPE html><html lang='vi'><head><meta charset='utf-8'>");
             sb.AppendLine(string.Format("<title>Báo cáo chẩn đoán RAM — RamTest Pro v{0}</title>", Updater.CurrentVersion));
             sb.AppendLine("<style>");
-            sb.AppendLine("body{font-family:Segoe UI,Arial,sans-serif;background:#0b1120;color:#e2e8f0;margin:24px;line-height:1.5}");
-            sb.AppendLine(".card{background:#172136;border-radius:12px;padding:18px;margin-bottom:16px;border:1px solid #2a3958}");
-            sb.AppendLine(".grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}");
-            sb.AppendLine(".kpi{background:#0f172a;border:1px solid #2a3958;border-radius:10px;padding:12px}");
-            sb.AppendLine(".kpi small{color:#94a3b8;display:block;font-size:11px;text-transform:uppercase} .kpi b{font-size:20px;color:#38bdf8}");
-            sb.AppendLine("h1,h2,h3{color:#38bdf8;margin-top:0} table{width:100%;border-collapse:collapse;margin-top:8px}");
-            sb.AppendLine("th,td{border:1px solid #2a3958;padding:7px 9px;text-align:left;font-size:12.5px} th{background:#0f172a;color:#94a3b8}");
-            sb.AppendLine(".ok{color:#34d399;font-weight:bold} .err{color:#f87171;font-weight:bold} .warn{color:#fbbf24;font-weight:bold}");
-            sb.AppendLine("pre{background:#0f172a;border:1px solid #2a3958;padding:12px;border-radius:8px;overflow:auto;color:#34d399;font-size:12px}");
-            sb.AppendLine(".btn{background:#38bdf8;color:#0f172a;border:none;padding:9px 18px;border-radius:8px;font-weight:bold;cursor:pointer;float:right}");
-            sb.AppendLine("@media print{.btn{display:none} body{background:#fff;color:#000} .card,.kpi,pre{background:#fff;border:1px solid #cbd5e1;color:#000} th{background:#f1f5f9;color:#0f172a}}");
+            sb.AppendLine("*{box-sizing:border-box}");
+            sb.AppendLine("body{font-family:'Segoe UI',Arial,sans-serif;background:#14161A;color:#E8ECF2;margin:20px auto;max-width:1160px;padding:0 16px;line-height:1.5;font-size:13.5px}");
+            sb.AppendLine(".hdr{background:#0F1114;border:1px solid #303540;border-radius:3px;padding:16px 18px;margin-bottom:14px;overflow:hidden}");
+            sb.AppendLine(".card{background:#1B1E24;border-radius:3px;padding:16px 18px;margin-bottom:14px;border:1px solid #303540}");
+            sb.AppendLine(".grid{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:#303540;border:1px solid #303540;border-radius:3px;margin-bottom:14px;overflow:hidden}");
+            sb.AppendLine(".kpi{background:#0F1114;padding:12px 14px;border-left:2px solid #7DAEF8}");
+            sb.AppendLine(".kpi small{color:#8E97A4;display:block;font-size:11.5px;font-weight:600} .kpi b{font-size:19px;color:#E8ECF2;font-family:Consolas,'Cascadia Mono',monospace;font-variant-numeric:tabular-nums;display:block;margin:2px 0}");
+            sb.AppendLine("h1{color:#E8ECF2;font-size:19px;margin:0 0 6px;font-weight:600} h2{color:#7DAEF8;font-size:15px;margin:0 0 10px;padding-bottom:6px;border-bottom:1px solid #303540;font-weight:600} h3{color:#E8ECF2;font-size:13.5px;margin:12px 0 6px}");
+            sb.AppendLine("table{width:100%;border-collapse:collapse;margin-top:8px}");
+            sb.AppendLine("th,td{border:1px solid #303540;padding:6px 9px;text-align:left;font-size:12.5px} th{background:#0F1114;color:#8E97A4;font-weight:600}");
+            sb.AppendLine("code,pre,.num{font-family:Consolas,'Cascadia Mono',monospace;font-variant-numeric:tabular-nums}");
+            sb.AppendLine("code{background:#0F1114;border:1px solid #303540;color:#7DAEF8;padding:1px 5px;border-radius:2px;font-size:12px}");
+            sb.AppendLine(".ok{color:#4AC26B;font-weight:700} .err{color:#E84D4A;font-weight:700} .warn{color:#E3B341;font-weight:700} .muted{color:#8E97A4}");
+            sb.AppendLine("pre{background:#0F1114;border:1px solid #303540;padding:11px;border-radius:2px;overflow:auto;color:#4AC26B;font-size:12px}");
+            sb.AppendLine(".btn{background:#1F57B8;color:#FFFFFF;border:1px solid #3B76D9;padding:8px 15px;border-radius:2px;font-weight:600;cursor:pointer;float:right;font-size:12.5px}");
+            sb.AppendLine(".note-box{background:#0F1114;border:1px solid #303540;border-left:2px solid #E84D4A;padding:10px 12px;border-radius:2px;margin:10px 0}");
+            sb.AppendLine(".note-box.warn-box{border-left-color:#E3B341;background:#1A1710}");
+            sb.AppendLine(".note-box.err-box{border-left-color:#E84D4A;background:#1F1315}");
+            sb.AppendLine(".note-box.info-box{border-left-color:#7DAEF8}");
+            sb.AppendLine("@media print{.btn{display:none} body{background:#fff;color:#000;margin:12px} .hdr,.card,.kpi,.note-box,pre{background:#fff;border-color:#cbd5e1;color:#000} .grid{background:#cbd5e1;border-color:#cbd5e1} th{background:#f1f5f9;color:#0f172a} h1,h2,h3,.kpi b{color:#000}}");
             sb.AppendLine("</style></head><body>");
 
+            sb.AppendLine("<div class='hdr'>");
             sb.AppendLine("<button class='btn' onclick='window.print()'>In / Lưu PDF</button>");
             if (!string.IsNullOrEmpty(shareUrl))
             {
                 string qrSvg = QrCodeGenerator.ToSvg(shareUrl, 90);
                 if (!string.IsNullOrEmpty(qrSvg))
-                    sb.AppendLine("<div style='float:right;margin-right:12px;text-align:center'>" + qrSvg + "<div style='font-size:10px;color:#94a3b8;margin-top:2px'>Quét QR xem Web</div></div>");
+                    sb.AppendLine("<div style='float:right;margin-right:12px;text-align:center'>" + qrSvg + "<div style='font-size:10.5px;color:#8E97A4;margin-top:3px;font-family:Consolas,monospace'>Quét QR xem Web</div></div>");
             }
-            sb.AppendLine(string.Format("<h1>Báo cáo chẩn đoán RAM toàn diện — RamTest Pro v{0}</h1>", Updater.CurrentVersion));
-            sb.AppendLine(string.Format("<p>{0}Ngày xuất: <b>{1:dd/MM/yyyy HH:mm:ss}</b> • Máy: <b>{2}</b> • CPU: <b>{3}</b> ({4} luồng) • OS: <b>{5}</b></p>",
-                string.IsNullOrWhiteSpace(caseId) ? "" : ("Mã ca: <b>" + System.Net.WebUtility.HtmlEncode(caseId) + "</b> • "),
+            sb.AppendLine(string.Format("<h1>Phiếu kiểm tra &amp; chẩn đoán RAM — RamTest Pro v{0}</h1>", Updater.CurrentVersion));
+            sb.AppendLine(string.Format("<p class='muted' style='margin:0'>{0}Ngày xuất: <b style='color:#E8ECF2'>{1:dd/MM/yyyy HH:mm:ss}</b> | Máy: <b style='color:#E8ECF2'>{2}</b> | CPU: <b style='color:#E8ECF2'>{3}</b> ({4} luồng) | OS: <b style='color:#E8ECF2'>{5}</b></p>",
+                string.IsNullOrWhiteSpace(caseId) ? "" : ("Mã ca: <b style='color:#7DAEF8'>" + System.Net.WebUtility.HtmlEncode(caseId) + "</b> | "),
                 DateTime.Now,
                 System.Net.WebUtility.HtmlEncode(machine != null ? machine.MachineName : Environment.MachineName),
                 System.Net.WebUtility.HtmlEncode(machine != null ? machine.CpuName : ""),
                 machine != null ? machine.LogicalProcessors : Environment.ProcessorCount,
                 System.Net.WebUtility.HtmlEncode(machine != null ? machine.OsVersion : "")));
+            sb.AppendLine("</div>");
 
             // KPI Row
             sb.AppendLine("<div class='grid'>");
-            sb.AppendLine(string.Format("<div class='kpi'><small>Điểm sức khỏe RAM</small><b style='color:{0}'>{1} / 100</b></div>", diag.HealthScore >= 90 ? "#34d399" : (diag.HealthScore >= 60 ? "#fbbf24" : "#f87171"), diag.HealthScore));
-            sb.AppendLine(string.Format("<div class='kpi'><small>Độ phủ RAM vật lý</small><b>{0} MB ({1:0.0}%)</b><small>Tổng {2:0.##} GB{3}</small></div>",
-                testedMB, covPct, mem.TotalGB, reclaimedMB > 0 ? (" • Thu hồi Standby +" + reclaimedMB + " MB") : ""));
-            sb.AppendLine(string.Format("<div class='kpi'><small>Tốc độ trung bình / Thời gian</small><b>{0:0.0} MB/s</b><small>Thời lượng: {1:hh\\:mm\\:ss}</small></div>", avgSpeedMBps, elapsed));
-            sb.AppendLine(string.Format("<div class='kpi'><small>Tổng lỗi / WHEA-ECC</small><b style='color:{0}'>{1} / {2}</b><small>{3} • {4}</small></div>",
-                (diag.TotalErrors == 0 && (whea == null || whea.TotalEvents == 0)) ? "#34d399" : "#f87171",
+            sb.AppendLine(string.Format("<div class='kpi' style='border-left-color:{0}'><small>Điểm sức khỏe RAM</small><b style='color:{0}'>{1} / 100</b></div>", diag.HealthScore >= 90 ? "#4AC26B" : (diag.HealthScore >= 60 ? "#E3B341" : "#E84D4A"), diag.HealthScore));
+            sb.AppendLine(string.Format("<div class='kpi' style='border-left-color:#7DAEF8'><small>Độ phủ RAM vật lý</small><b>{0} MB ({1:0.0}%)</b><small>Tổng {2:0.##} GB{3}</small></div>",
+                testedMB, covPct, mem.TotalGB, reclaimedMB > 0 ? (" | Thu hồi Standby +" + reclaimedMB + " MB") : ""));
+            sb.AppendLine(string.Format("<div class='kpi' style='border-left-color:#7DAEF8'><small>Tốc độ TB / Thời lượng</small><b>{0:0.0} MB/s</b><small>Thời lượng: {1:hh\\:mm\\:ss}</small></div>", avgSpeedMBps, elapsed));
+            sb.AppendLine(string.Format("<div class='kpi' style='border-left-color:{0}'><small>Tổng lỗi / WHEA-ECC</small><b style='color:{0}'>{1} / {2}</b><small>{3} | {4}</small></div>",
+                (diag.TotalErrors == 0 && (whea == null || whea.TotalEvents == 0)) ? "#4AC26B" : "#E84D4A",
                 diag.TotalErrors, whea != null ? whea.TotalEvents : 0,
                 NativeMemoryOps.HasAvx2 ? "AVX2 VMOVNTDQ+CLFLUSH" : (NativeMemoryOps.IsNativeAvailable ? "MOVNTI+CLFLUSH" : "Managed"),
                 usedAwe ? "AWE Physical" : "VirtualAlloc"));
@@ -1672,17 +1683,17 @@ namespace RamTestPro
 
             if (previousRun != null)
             {
-                sb.AppendLine("<div class='card'><h2>Đối chiếu với lần kiểm tra trước (Trước vs Sau)</h2>");
-                sb.AppendLine(string.Format("<p><b>Lần trước ({0}):</b> {1} MB ({2:0.0}%) • Lỗi: <span class='{3}'>{4}</span> (WHEA: {5}) • Điểm: <b>{6}/100</b>{7}</p>",
+                sb.AppendLine("<div class='card'><h2>Đối chiếu với lần kiểm tra trước (Trước / Sau)</h2>");
+                sb.AppendLine(string.Format("<p><b>Lần trước ({0}):</b> {1} MB ({2:0.0}%) | Lỗi: <span class='{3}'>{4}</span> (WHEA: {5}) | Điểm: <b>{6}/100</b>{7}</p>",
                     System.Net.WebUtility.HtmlEncode(previousRun.Timestamp), previousRun.TestedMB, previousRun.CoveragePct,
                     previousRun.TotalErrors == 0 ? "ok" : "err", previousRun.TotalErrors, previousRun.WheaErrors, previousRun.HealthScore,
-                    string.IsNullOrEmpty(previousRun.Lanes) ? "" : (" • Chip lỗi cũ: <b>" + System.Net.WebUtility.HtmlEncode(previousRun.Lanes) + "</b>")));
-                sb.AppendLine(string.Format("<p><b>Lần này:</b> {0} MB ({1:0.0}%) • Lỗi: <span class='{2}'>{3}</span> (WHEA: {4}) • Điểm: <b>{5}/100</b></p></div>",
+                    string.IsNullOrEmpty(previousRun.Lanes) ? "" : (" | Chip lỗi cũ: <b>" + System.Net.WebUtility.HtmlEncode(previousRun.Lanes) + "</b>")));
+                sb.AppendLine(string.Format("<p><b>Lần này:</b> {0} MB ({1:0.0}%) | Lỗi: <span class='{2}'>{3}</span> (WHEA: {4}) | Điểm: <b>{5}/100</b></p></div>",
                     testedMB, covPct, diag.TotalErrors == 0 ? "ok" : "err", diag.TotalErrors, whea != null ? whea.TotalEvents : 0, diag.HealthScore));
             }
 
             // 1. Verdict & Diagnosis + Faulty RAM Locator
-            sb.AppendLine("<div class='card'><h2>1. Kết luận, Định vị thanh/chip lỗi & Khuyến nghị</h2>");
+            sb.AppendLine("<div class='card'><h2>1. Kết luận, Định vị thanh/chip lỗi &amp; Khuyến nghị</h2>");
             sb.AppendLine(string.Format("<p class='{0}'>{1}</p>", diag.TotalErrors == 0 ? "ok" : "err", System.Net.WebUtility.HtmlEncode(diag.Verdict)));
             if (diag.TotalErrors > 0 || (whea != null && whea.TotalEvents > 0))
             {
@@ -1695,38 +1706,38 @@ namespace RamTestPro
                 if (isLpddr)
                 {
                     var s0 = sticks[0];
-                    note = string.Format("🎯 RAM HÀN ONBOARD ({0} {1} MT/s · {2} {3}): Lỗi trên byte lane <b>{4}</b>. Dùng script <code>bcdedit {{badmemory}}</code> bên dưới để cách ly trang vật lý lỗi hoặc đóng lại chip nhớ.",
+                    note = string.Format("<b>[ONBOARD]</b> RAM HÀN ONBOARD ({0} {1} MT/s | {2} {3}): Lỗi trên byte lane <b>{4}</b>. Dùng script <code>bcdedit {{badmemory}}</code> bên dưới để cách ly trang vật lý lỗi hoặc đóng lại chip nhớ.",
                         System.Net.WebUtility.HtmlEncode(s0.MemoryType), s0.SpeedMHz, System.Net.WebUtility.HtmlEncode(s0.Manufacturer), System.Net.WebUtility.HtmlEncode(s0.PartNumber),
                         System.Net.WebUtility.HtmlEncode(badChips.Count > 0 ? string.Join(", ", badChips) : "chưa rõ"));
                 }
                 else if (sticks != null && sticks.Count == 1)
                 {
                     var s = sticks[0];
-                    note = string.Format("🎯 CHỐT THANH LỖI DUY NHẤT: <b>{0} — {1} MB {2} {3} MT/s · {4} ({5})</b>{6}",
+                    note = string.Format("<b>[CHỐT THANH LỖI]</b> <b>{0} — {1} MB {2} {3} MT/s | {4} ({5})</b>{6}",
                         System.Net.WebUtility.HtmlEncode(s.DeviceLocator), s.CapacityMB, System.Net.WebUtility.HtmlEncode(s.MemoryType), s.SpeedMHz,
                         System.Net.WebUtility.HtmlEncode(s.Manufacturer), System.Net.WebUtility.HtmlEncode(s.PartNumber),
-                        badChips.Count > 0 ? ("<br>🔎 Vị trí chip lỗi: <b>" + System.Net.WebUtility.HtmlEncode(string.Join(" · ", badChips)) + "</b>") : "");
+                        badChips.Count > 0 ? ("<br><b>[Vị trí chip lỗi]</b> <b>" + System.Net.WebUtility.HtmlEncode(string.Join(" | ", badChips)) + "</b>") : "");
                 }
                 else if (sticks != null && sticks.Count > 1)
                 {
-                    note = string.Format("⚠ ĐANG CẮM {0} THANH XEN KẼ KÊNH: Windows không phân biệt được thanh nào đang lỗi ở lane <b>{1}</b>. Hãy tháo ra test <b>TỪNG THANH MỘT</b> để chốt đúng thanh hỏng trước khi nhấc chip!",
+                    note = string.Format("<b>[CẢNH BÁO]</b> ĐANG CẮM {0} THANH XEN KẼ KÊNH: Windows không phân biệt được thanh nào đang lỗi ở lane <b>{1}</b>. Hãy tháo ra test <b>TỪNG THANH MỘT</b> để chốt đúng thanh hỏng trước khi nhấc chip.",
                         sticks.Count, System.Net.WebUtility.HtmlEncode(badChips.Count > 0 ? string.Join(", ", badChips) : "chưa rõ"));
                 }
                 else
                 {
-                    note = "🔎 Phát hiện lỗi ở lane <b>" + System.Net.WebUtility.HtmlEncode(badChips.Count > 0 ? string.Join(", ", badChips) : "chưa rõ") + "</b>.";
+                    note = "<b>[Chip lỗi]</b> Phát hiện lỗi ở lane <b>" + System.Net.WebUtility.HtmlEncode(badChips.Count > 0 ? string.Join(", ", badChips) : "chưa rõ") + "</b>.";
                 }
-                sb.AppendLine("<div style='background:#0f172a;border-left:4px solid #f87171;padding:10px 12px;border-radius:6px;margin:10px 0'>" + note + "</div>");
+                sb.AppendLine("<div class='note-box'>" + note + "</div>");
             }
-            sb.AppendLine(string.Format("<p>Phân loại: <b>{0}</b> • Địa chỉ lỗi duy nhất: <b>{1}</b> • Trang vật lý PFN lỗi: <b>{2}</b></p>",
+            sb.AppendLine(string.Format("<p>Phân loại: <b>{0}</b> | Địa chỉ lỗi duy nhất: <b class='num'>{1}</b> | Trang vật lý PFN lỗi: <b class='num'>{2}</b></p>",
                 System.Net.WebUtility.HtmlEncode(diag.FaultClassification), diag.UniqueAddresses, diag.FaultyPhysicalPages.Count));
             if (diag.AddressLineCheck != null && diag.AddressLineCheck.IsSuspect)
-                sb.AppendLine("<div style='background:#450a0a;border-left:4px solid #f87171;padding:10px 12px;border-radius:6px;margin:8px 0'><b>" + System.Net.WebUtility.HtmlEncode(diag.AddressLineCheck.Summary) + "</b></div>");
+                sb.AppendLine("<div class='note-box err-box'><b>" + System.Net.WebUtility.HtmlEncode(diag.AddressLineCheck.Summary) + "</b></div>");
             if (diag.XmpCheck != null && diag.XmpCheck.IsOverclocked)
-                sb.AppendLine("<div style='background:#451a03;border-left:4px solid #fbbf24;padding:10px 12px;border-radius:6px;margin:8px 0'>" + System.Net.WebUtility.HtmlEncode(diag.XmpCheck.Summary) + "</div>");
+                sb.AppendLine("<div class='note-box warn-box'>" + System.Net.WebUtility.HtmlEncode(diag.XmpCheck.Summary) + "</div>");
             if (diag.DecisionTreeSteps != null && diag.DecisionTreeSteps.Count > 0)
             {
-                sb.AppendLine("<div style='background:#0f172a;border:1px solid #38bdf8;border-radius:8px;padding:10px 14px;margin:10px 0'><b style='color:#38bdf8'>🧭 Cây quyết định xử lý từng bước (Decision Tree):</b><br>");
+                sb.AppendLine("<div class='note-box info-box'><b style='color:#7DAEF8'>[Quyết định xử lý]</b><br>");
                 foreach (var st in diag.DecisionTreeSteps)
                     sb.AppendLine("<div style='margin-top:4px'>" + System.Net.WebUtility.HtmlEncode(st) + "</div>");
                 sb.AppendLine("</div>");
@@ -1746,12 +1757,12 @@ namespace RamTestPro
             if (spdWarns.Count > 0)
             {
                 foreach (var w in spdWarns)
-                    sb.AppendLine("<p class='warn'>⚠ " + System.Net.WebUtility.HtmlEncode(w) + "</p>");
-                sb.AppendLine("<p style='color:#94a3b8'>💡 <b>Hướng dẫn nạp lại SPD/FW khi lỗi:</b> Dùng mạch nạp SPD ngoài (Arduino SPD-Reader-Writer, RT809H hoặc CH341A + đế chuyển), đọc file <code>.bin</code> từ thanh RAM <b>cùng mã Part Number</b> còn sống rồi nạp sang thanh lỗi (hoặc thay chip EEPROM mới nếu bị khóa ghi PSWP).</p>");
+                    sb.AppendLine("<p class='warn'>[Cảnh báo] " + System.Net.WebUtility.HtmlEncode(w) + "</p>");
+                sb.AppendLine("<p class='muted'><b>Hướng dẫn nạp lại SPD/FW khi lỗi:</b> Dùng mạch nạp SPD ngoài (Arduino SPD-Reader-Writer, RT809H hoặc CH341A + đế chuyển), đọc file <code>.bin</code> từ thanh RAM <b>cùng mã Part Number</b> còn sống rồi nạp sang thanh lỗi (hoặc thay chip EEPROM mới nếu bị khóa ghi PSWP).</p>");
             }
             else
             {
-                sb.AppendLine("<p class='ok'>✓ SPD / SMBIOS bình thường — Đọc đủ thông số thanh RAM, không phát hiện lệch dung lượng hay tốc độ 0 MT/s.</p>");
+                sb.AppendLine("<p class='ok'>[OK] SPD / SMBIOS bình thường — Đọc đủ thông số thanh RAM, không phát hiện lệch dung lượng hay tốc độ 0 MT/s.</p>");
             }
             if (spdDump != null && spdDump.ValidFile)
             {
@@ -1764,15 +1775,15 @@ namespace RamTestPro
                     System.Net.WebUtility.HtmlEncode(spdDump.TimingSummary), System.Net.WebUtility.HtmlEncode(spdDump.ProfileSummary),
                     spdDump.AllCrcValid ? "ok" : "err", System.Net.WebUtility.HtmlEncode(spdDump.CrcSummaryText)));
                 foreach (var lw in spdDump.LinterWarnings)
-                    sb.AppendLine("<p class='warn'>⚠ [Linter] " + System.Net.WebUtility.HtmlEncode(lw) + "</p>");
+                    sb.AppendLine("<p class='warn'>[Linter] " + System.Net.WebUtility.HtmlEncode(lw) + "</p>");
             }
             sb.AppendLine("</div>");
 
             // Physical Address -> Channel / Rank / Bank / Row DIMM Locator Card
             if (dimmLocate != null && (dimmLocate.ErrorsWithPhysical > 0 || !string.IsNullOrEmpty(dimmLocate.Verdict)))
             {
-                sb.AppendLine("<div class='card'><h2>Định vị Kênh / Rank / Bank / Row (Giải mã địa chỉ vật lý → DIMM)</h2>");
-                sb.AppendLine(string.Format("<p><b>Hồ sơ IMC:</b> {0} • <b>Độ tin cậy:</b> <span class='{1}'>{2}</span> • <b>Kênh A / B:</b> {3} / {4} • <b>Rank 0 / 1:</b> {5} / {6}</p>",
+                sb.AppendLine("<div class='card'><h2>Định vị Kênh / Rank / Bank / Row (Giải mã địa chỉ vật lý - DIMM)</h2>");
+                sb.AppendLine(string.Format("<p><b>Hồ sơ IMC:</b> {0} | <b>Độ tin cậy:</b> <span class='{1}'>{2}</span> | <b>Kênh A / B:</b> <span class='num'>{3} / {4}</span> | <b>Rank 0 / 1:</b> <span class='num'>{5} / {6}</span></p>",
                     System.Net.WebUtility.HtmlEncode(dimmLocate.ProfileName),
                     dimmLocate.ConfidenceColor == "ok" ? "ok" : (dimmLocate.ConfidenceColor == "err" ? "err" : "warn"),
                     System.Net.WebUtility.HtmlEncode(dimmLocate.Confidence),
@@ -1787,7 +1798,7 @@ namespace RamTestPro
             {
                 sb.AppendLine("<div class='card'><h2>Nhiệt độ &amp; Điện áp trong lúc test (Phân biệt Lỗi Nóng vs Lỗi Cứng)</h2>");
                 string tCss = thermal.ClassColor == "ok" ? "ok" : (thermal.ClassColor == "err" ? "err" : "warn");
-                sb.AppendLine(string.Format("<p><b>Nguồn cảm biến:</b> {0} • <b>Phân loại:</b> <span class='{1}'>{2}</span> • <b>CPU:</b> {3} • <b>RAM:</b> {4} • <b>Vcore/VDIMM:</b> {5} / {6}</p>",
+                sb.AppendLine(string.Format("<p><b>Nguồn cảm biến:</b> {0} | <b>Phân loại:</b> <span class='{1}'>{2}</span> | <b>CPU:</b> <span class='num'>{3}</span> | <b>RAM:</b> <span class='num'>{4}</span> | <b>Vcore/VDIMM:</b> <span class='num'>{5} / {6}</span></p>",
                     System.Net.WebUtility.HtmlEncode(thermal.Source), tCss, System.Net.WebUtility.HtmlEncode(thermal.Classification),
                     double.IsNaN(thermal.CpuMax) ? "--" : string.Format("{0:0}–{1:0}°C", thermal.CpuMin, thermal.CpuMax),
                     double.IsNaN(thermal.RamMax) ? "--" : string.Format("{0:0}–{1:0}°C", thermal.RamMin, thermal.RamMax),
@@ -1818,15 +1829,16 @@ namespace RamTestPro
                         if (!double.IsNaN(p.RamTempC)) ramPoly.AppendFormat(inv, "{0:0.0},{1:0.0} ", x, 140 - ((p.RamTempC - minT) / Math.Max(1, maxT - minT)) * 115);
                     }
                     sb.AppendLine("<svg width='100%' height='165' viewBox='0 0 840 165' xmlns='http://www.w3.org/2000/svg'>");
-                    sb.AppendLine("<rect x='40' y='20' width='760' height='120' fill='#0f172a' stroke='#2a3958'/>");
+                    sb.AppendLine("<rect x='40' y='20' width='760' height='120' fill='#0F1114' stroke='#303540'/>");
+                    sb.AppendLine("<line x1='40' y1='50' x2='800' y2='50' stroke='#242933' stroke-dasharray='2,4'/><line x1='40' y1='80' x2='800' y2='80' stroke='#242933' stroke-dasharray='2,4'/><line x1='40' y1='110' x2='800' y2='110' stroke='#242933' stroke-dasharray='2,4'/>");
                     if (errPoly.Length > 0 && pts[pts.Count - 1].CumulativeErrors > 0)
-                        sb.AppendLine("<polyline fill='none' stroke='#f87171' stroke-width='2.4' points='" + errPoly + "'/>");
+                        sb.AppendLine("<polyline fill='none' stroke='#E84D4A' stroke-width='2.0' points='" + errPoly + "'/>");
                     if (cpuPoly.Length > 0)
-                        sb.AppendLine("<polyline fill='none' stroke='#fbbf24' stroke-width='2.2' points='" + cpuPoly + "'/>");
+                        sb.AppendLine("<polyline fill='none' stroke='#E3B341' stroke-width='1.8' points='" + cpuPoly + "'/>");
                     if (ramPoly.Length > 0)
-                        sb.AppendLine("<polyline fill='none' stroke='#38bdf8' stroke-width='2.4' points='" + ramPoly + "'/>");
-                    sb.AppendLine(string.Format("<text x='46' y='15' fill='#fbbf24' font-size='11'>● CPU °C</text><text x='118' y='15' fill='#38bdf8' font-size='11'>● RAM °C</text><text x='190' y='15' fill='#f87171' font-size='11'>● Lỗi tích lũy (max {0})</text>", maxE));
-                    sb.AppendLine(string.Format("<text x='40' y='156' fill='#94a3b8' font-size='10'>0s</text><text x='770' y='156' fill='#94a3b8' font-size='10'>{0:0}s</text>", maxS));
+                        sb.AppendLine("<polyline fill='none' stroke='#7DAEF8' stroke-width='2.0' points='" + ramPoly + "'/>");
+                    sb.AppendLine(string.Format("<rect x='42' y='6' width='8' height='8' fill='#E3B341'/><text x='54' y='14' fill='#E3B341' font-size='11' font-family='Segoe UI'>CPU °C</text><rect x='110' y='6' width='8' height='8' fill='#7DAEF8'/><text x='122' y='14' fill='#7DAEF8' font-size='11' font-family='Segoe UI'>RAM °C</text><rect x='180' y='6' width='8' height='8' fill='#E84D4A'/><text x='192' y='14' fill='#E84D4A' font-size='11' font-family='Segoe UI'>Lỗi tích lũy (max {0})</text>", maxE));
+                    sb.AppendLine(string.Format("<text x='40' y='156' fill='#8E97A4' font-size='10' font-family='Consolas'>0s</text><text x='770' y='156' fill='#8E97A4' font-size='10' font-family='Consolas'>{0:0}s</text>", maxS));
                     sb.AppendLine("</svg>");
                 }
                 sb.AppendLine("</div>");
@@ -1852,24 +1864,25 @@ namespace RamTestPro
             sb.AppendLine("</div>");
 
             // 3. Dual-Rank PCB SVG + 64-bit Matrix SVG
-            sb.AppendLine("<div class='card'><h2>3. Sơ đồ thanh RAM 2 mặt (Rank 0 / Rank 1) & Ma trận 64-bit</h2>");
+            sb.AppendLine("<div class='card'><h2>3. Sơ đồ thanh RAM 2 mặt (Rank 0 / Rank 1) &amp; Ma trận 64-bit</h2>");
             sb.AppendLine("<svg width='100%' height='220' viewBox='0 0 840 220' xmlns='http://www.w3.org/2000/svg'>");
             for (int side = 0; side < 2; side++)
             {
                 int yOff = side * 110;
-                sb.AppendLine(string.Format("<text x='14' y='{0}' fill='#94a3b8' font-size='11' font-weight='bold'>{1}</text>", yOff + 14, side == 0 ? "Mặt trước (Rank 0 — C1 → C8)" : "Mặt sau (Rank 1 — Cặp DQ đối diện C1B → C8B)"));
-                sb.AppendLine(string.Format("<rect x='10' y='{0}' width='820' height='84' rx='8' fill='#0e3026' stroke='#227858' stroke-width='2'/>", yOff + 20));
+                sb.AppendLine(string.Format("<text x='14' y='{0}' fill='#8E97A4' font-size='11' font-weight='600' font-family='Segoe UI'>{1}</text>", yOff + 14, side == 0 ? "Mặt trước (Rank 0 — C1..C8)" : "Mặt sau (Rank 1 — Đối diện C1B..C8B)"));
+                sb.AppendLine(string.Format("<rect x='10' y='{0}' width='820' height='84' rx='2' fill='#16261E' stroke='#2E523F' stroke-width='1.5'/>", yOff + 20));
                 for (int i = 0; i < 8; i++)
                 {
                     long cnt = diag.LaneErrorCounts[i];
                     bool suspect = cnt > 0 && (side == 1 || (sticks != null && sticks.Count > 1));
-                    string fill = cnt > 0 ? (suspect ? "#78350f" : "#7f1d1d") : "#161c26";
-                    string stroke = cnt > 0 ? (suspect ? "#fbbf24" : "#f87171") : "#34d399";
+                    string fill = cnt > 0 ? (suspect ? "#2E2412" : "#2D1416") : "#1B1E24";
+                    string stroke = cnt > 0 ? (suspect ? "#E3B341" : "#E84D4A") : "#304A3D";
                     int x = 30 + i * 98;
-                    sb.AppendLine(string.Format("<rect x='{0}' y='{1}' width='86' height='58' rx='5' fill='{2}' stroke='{3}' stroke-width='2'/>", x, yOff + 30, fill, stroke));
-                    sb.AppendLine(string.Format("<text x='{0}' y='{1}' fill='#fff' font-size='13' font-weight='bold' text-anchor='middle'>{2}</text>", x + 43, yOff + 50, side == 0 ? "C" + (i + 1) : "C" + (i + 1) + "B"));
-                    sb.AppendLine(string.Format("<text x='{0}' y='{1}' fill='#cbd5e1' font-size='9.5' text-anchor='middle'>bit {2}-{3}</text>", x + 43, yOff + 65, i * 8, i * 8 + 7));
-                    sb.AppendLine(string.Format("<text x='{0}' y='{1}' fill='{2}' font-size='9.5' text-anchor='middle'>{3}</text>", x + 43, yOff + 80, cnt > 0 ? (suspect ? "#fde047" : "#fca5a5") : "#6ee7b7", cnt > 0 ? cnt + " lỗi" : "OK"));
+                    sb.AppendLine(string.Format("<rect x='{0}' y='{1}' width='86' height='58' rx='1' fill='{2}' stroke='{3}' stroke-width='1.5'/>", x, yOff + 30, fill, stroke));
+                    sb.AppendLine(string.Format("<circle cx='{0}' cy='{1}' r='2' fill='#8E97A4'/>", x + 6, yOff + 81));
+                    sb.AppendLine(string.Format("<text x='{0}' y='{1}' fill='#E8ECF2' font-size='13' font-weight='bold' font-family='Consolas' text-anchor='middle'>{2}</text>", x + 43, yOff + 49, side == 0 ? "C" + (i + 1) : "C" + (i + 1) + "B"));
+                    sb.AppendLine(string.Format("<text x='{0}' y='{1}' fill='#8E97A4' font-size='9.5' font-family='Consolas' text-anchor='middle'>bit {2}-{3}</text>", x + 43, yOff + 64, i * 8, i * 8 + 7));
+                    sb.AppendLine(string.Format("<text x='{0}' y='{1}' fill='{2}' font-size='9.5' font-family='Consolas' text-anchor='middle'>{3}</text>", x + 43, yOff + 79, cnt > 0 ? (suspect ? "#E3B341" : "#E84D4A") : "#4AC26B", cnt > 0 ? cnt + " lỗi" : "OK"));
                 }
             }
             sb.AppendLine("</svg>");
@@ -1881,35 +1894,36 @@ namespace RamTestPro
                 int r = bit / 16; int c = bit % 16;
                 int bx = 12 + c * 51; int by = 6 + r * 28;
                 bool bad = ((diag.CombinedXorMask >> bit) & 1UL) != 0;
-                sb.AppendLine(string.Format("<rect x='{0}' y='{1}' width='46' height='22' rx='4' fill='{2}' stroke='{3}'/>", bx, by, bad ? "#b91c1c" : "#14532d", bad ? "#f87171" : "#22c55e"));
-                sb.AppendLine(string.Format("<text x='{0}' y='{1}' fill='#fff' font-size='10' font-family='Consolas' font-weight='bold' text-anchor='middle'>{2:00}</text>", bx + 23, by + 15, bit));
+                sb.AppendLine(string.Format("<rect x='{0}' y='{1}' width='46' height='22' rx='1' fill='{2}' stroke='{3}'/>", bx, by, bad ? "#2D1416" : "#122018", bad ? "#E84D4A" : "#304A3D"));
+                sb.AppendLine(string.Format("<text x='{0}' y='{1}' fill='{2}' font-size='10' font-family='Consolas' font-weight='bold' text-anchor='middle'>{3:00}</text>", bx + 23, by + 15, bad ? "#E8ECF2" : "#4AC26B", bit));
             }
             sb.AppendLine("</svg></div>");
 
             // 4. Bandwidth & Pointer-Chasing Latency Ladder
-            sb.AppendLine("<div class='card'><h2>4. Hiệu năng: Băng thông (GB/s) & Độ trễ Pointer-Chasing (L1 → DRAM)</h2>");
+            sb.AppendLine("<div class='card'><h2>4. Hiệu năng: Băng thông (GB/s) &amp; Độ trễ Pointer-Chasing (L1 - L3 - DRAM)</h2>");
             if (bench != null && (bench.ReadGBps > 0 || bench.WriteGBps > 0))
             {
                 sb.AppendLine("<table><tr><th>Write (AVX2/MOVNTI)</th><th>Read (64-bit)</th><th>Copy</th><th>Băng thông lý thuyết (SMBIOS)</th></tr>");
-                sb.AppendLine(string.Format("<tr><td><b>{0:0.00} GB/s</b></td><td><b>{1:0.00} GB/s</b></td><td><b>{2:0.00} GB/s</b></td><td>~{3:0.0} GB/s</td></tr></table>",
+                sb.AppendLine(string.Format("<tr><td class='num'><b>{0:0.00} GB/s</b></td><td class='num'><b>{1:0.00} GB/s</b></td><td class='num'><b>{2:0.00} GB/s</b></td><td class='num'>~{3:0.0} GB/s</td></tr></table>",
                     bench.WriteGBps, bench.ReadGBps, bench.CopyGBps, bench.TheoreticalGBps));
             }
             if (latencyPts != null && latencyPts.Count > 0)
             {
                 double maxNs = Math.Max(10.0, latencyPts.Max(p => p.LatencyNs));
                 sb.AppendLine("<svg width='100%' height='165' viewBox='0 0 840 165' xmlns='http://www.w3.org/2000/svg' style='margin-top:12px'>");
+                sb.AppendLine("<rect x='0' y='0' width='840' height='165' fill='#0F1114' stroke='#303540' rx='2'/>");
                 int bw = 82, gap = 18;
                 for (int i = 0; i < latencyPts.Count; i++)
                 {
                     var pt = latencyPts[i];
-                    int h = Math.Max(8, (int)((pt.LatencyNs / maxNs) * 105.0));
+                    int h = Math.Max(8, (int)((pt.LatencyNs / maxNs) * 98.0));
                     int x = 24 + i * (bw + gap);
-                    int y = 128 - h;
-                    string col = pt.TierHint == "L1 Cache" ? "#38bdf8" : (pt.TierHint == "L2 Cache" ? "#3b82f6" : (pt.TierHint == "L3 Cache" ? "#fbbf24" : "#34d399"));
-                    sb.AppendLine(string.Format("<rect x='{0}' y='{1}' width='{2}' height='{3}' rx='4' fill='{4}'/>", x, y, bw, h, col));
-                    sb.AppendLine(string.Format("<text x='{0}' y='{1}' fill='#f1f5f9' font-size='11' font-weight='bold' text-anchor='middle'>{2:0.00}ns</text>", x + bw / 2, y - 5, pt.LatencyNs));
-                    sb.AppendLine(string.Format("<text x='{0}' y='144' fill='#94a3b8' font-size='10.5' text-anchor='middle'>{1}</text>", x + bw / 2, pt.Label));
-                    sb.AppendLine(string.Format("<text x='{0}' y='158' fill='{1}' font-size='9.5' font-weight='bold' text-anchor='middle'>{2}</text>", x + bw / 2, col, pt.TierHint));
+                    int y = 124 - h;
+                    string col = pt.TierHint == "L1 Cache" ? "#7DAEF8" : (pt.TierHint == "L2 Cache" ? "#4A80C4" : (pt.TierHint == "L3 Cache" ? "#E3B341" : "#4AC26B"));
+                    sb.AppendLine(string.Format("<rect x='{0}' y='{1}' width='{2}' height='{3}' rx='0' fill='{4}'/>", x, y, bw, h, col));
+                    sb.AppendLine(string.Format("<text x='{0}' y='{1}' fill='#E8ECF2' font-size='11' font-family='Consolas' font-weight='bold' text-anchor='middle'>{2:0.00}ns</text>", x + bw / 2, y - 5, pt.LatencyNs));
+                    sb.AppendLine(string.Format("<text x='{0}' y='140' fill='#8E97A4' font-size='10.5' font-family='Consolas' text-anchor='middle'>{1}</text>", x + bw / 2, pt.Label));
+                    sb.AppendLine(string.Format("<text x='{0}' y='155' fill='{1}' font-size='9.5' font-family='Segoe UI' font-weight='600' text-anchor='middle'>{2}</text>", x + bw / 2, col, pt.TierHint));
                 }
                 sb.AppendLine("</svg>");
             }
@@ -1964,7 +1978,7 @@ namespace RamTestPro
                 sb.AppendLine("<div class='card'><h2>7. Danh sách địa chỉ lỗi chi tiết (tối đa 300 dòng)</h2>");
                 sb.AppendLine("<table><tr><th>Thời gian</th><th>Bài test</th><th>Địa chỉ ảo</th><th>Địa chỉ vật lý (AWE)</th><th>Kỳ vọng</th><th>Thực tế</th><th>XOR</th><th>Hướng lật</th><th>Bit</th><th>Chip</th></tr>");
                 foreach (var e in errors.Take(300))
-                    sb.AppendLine(string.Format("<tr><td>{0:HH:mm:ss}</td><td>{1}</td><td>0x{2:X16}</td><td>{3}</td><td>0x{4:X16}</td><td>0x{5:X16}</td><td>0x{6:X16}</td><td>{7}</td><td>{8}</td><td>{9}</td></tr>",
+                    sb.AppendLine(string.Format("<tr><td class='num'>{0:HH:mm:ss}</td><td>{1}</td><td class='num'>0x{2:X16}</td><td class='num'>{3}</td><td class='num'>0x{4:X16}</td><td class='num'>0x{5:X16}</td><td class='num'>0x{6:X16}</td><td>{7}</td><td class='num'>{8}</td><td><b>{9}</b></td></tr>",
                         e.Timestamp, System.Net.WebUtility.HtmlEncode(e.PatternName), e.VirtualAddress,
                         e.HasPhysicalAddress ? "0x" + e.PhysicalAddress.ToString("X12") : "N/A",
                         e.Expected, e.Actual, e.XorMask, System.Net.WebUtility.HtmlEncode(e.FlipDirection), e.FaultyBitsText, e.FaultyLanesText));

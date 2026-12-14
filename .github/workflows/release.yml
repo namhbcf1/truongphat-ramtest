@@ -100,12 +100,13 @@ jobs:
       - name: Build & Verify RamTestPro_WinPE.iso (UEFI Secure Boot + Legacy BIOS)
         shell: cmd
         run: |
-          set "KIT=%CD%\winpe_kit"
+          set "REPO=%CD%"
+          set "KIT=%REPO%\winpe_kit"
           set "WORK=C:\RTP_WinPE_CI"
           set "ADK=%ProgramFiles(x86)%\Windows Kits\10\Assessment and Deployment Kit"
           set "OC=%ADK%\Windows Preinstallation Environment\amd64\WinPE_OCs"
 
-          dist\RamTestPro.exe --export-winpe-kit "%KIT%"
+          "%REPO%\dist\RamTestPro.exe" --export-winpe-kit "%KIT%"
           if errorlevel 1 exit /b 1
 
           call "%ADK%\Deployment Tools\DandISetEnv.bat"
@@ -124,7 +125,7 @@ jobs:
           xcopy /e /i /y "%KIT%\RamTestPro" "%WORK%\media\RamTestPro" || exit /b 1
           copy /y "%ADK%\Deployment Tools\amd64\Oscdimg\etfsboot.com" "%WORK%\etfsboot.com" || exit /b 1
           if exist "%ADK%\Deployment Tools\amd64\Oscdimg\efisys_noprompt.bin" (copy /y "%ADK%\Deployment Tools\amd64\Oscdimg\efisys_noprompt.bin" "%WORK%\efisys.bin") else (copy /y "%ADK%\Deployment Tools\amd64\Oscdimg\efisys.bin" "%WORK%\efisys.bin")
-          "%ADK%\Deployment Tools\amd64\Oscdimg\oscdimg.exe" -m -o -u2 -udfver102 -bootdata:2#p0,e,b%WORK%\etfsboot.com#pEF,e,b%WORK%\efisys.bin "%WORK%\media" "%CD%\dist\RamTestPro_WinPE.iso" || exit /b 1
+          "%ADK%\Deployment Tools\amd64\Oscdimg\oscdimg.exe" -m -o -u2 -udfver102 -bootdata:2#p0,e,b%WORK%\etfsboot.com#pEF,e,b%WORK%\efisys.bin "%WORK%\media" "%REPO%\dist\RamTestPro_WinPE.iso" || exit /b 1
 
       - name: Mount & Verify RamTestPro_WinPE.iso integrity + SHA256SUMS
         shell: powershell

@@ -40,6 +40,7 @@ namespace RamTestPro
                 for (int i = 0; i < args.Length; i++)
                 {
                     if (args[i] == "--cli-smoke-test") return RunCliSmokeTest();
+                    if (args[i] == "--provision-all") return RunProvisionAll();
                     if (args[i] == "--test-report") return RunCloudflareTestReport();
                     if (args[i] == "--test-share") return RunCloudflareShareTest();
                     if (args[i] == "--capture-ws3" && i + 1 < args.Length) { Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false); using (var mf = new MainForm(false, "")) { mf.CaptureWs3Screenshots(args[i + 1]); } return 0; }
@@ -430,6 +431,16 @@ namespace RamTestPro
             Console.WriteLine("v2.7.0 Self-Test: IcDecoder={0} | DonorPresets={1} ({2}/{3}) | HwBridge={4}",
                 icOk ? "PASS" : "FAIL", donorOk ? "PASS" : "FAIL", presetPass, presets.Count, bridgeOk ? "PASS" : "FAIL");
 
+            // Verify v2.8.0: Out-of-the-box embedded CH341 x64 DLL + SPD-RW + Clean Workspace (no tools/spd_backups clutter in workspace root)
+            AutoProvisioner.EnsureEmbeddedExtracted();
+            string embDll = SpdHardwareBridge.FindCh341DllPath();
+            bool embChOk = !string.IsNullOrEmpty(embDll) && File.Exists(embDll);
+            bool embRwOk = SpdHardwareBridge.IsSpdRwInstalled();
+            bool cleanWsOk = !Directory.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tools"))
+                && !Directory.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "spd_backups"));
+            Console.WriteLine("v2.8.0 Self-Test: EmbeddedCh341Dll={0} | EmbeddedSpdRw={1} | CleanWorkspace={2}",
+                embChOk ? "PASS" : "FAIL", embRwOk ? "PASS" : "FAIL", cleanWsOk ? "PASS" : "FAIL");
+
             string report = RamTestEngine.ExportHtmlReport(
                 AppDomain.CurrentDomain.BaseDirectory, machine, mem, sticks, diag, whea,
                 engine.Errors, engine.PatternResults, bench, latPts,
@@ -437,8 +448,18 @@ namespace RamTestPro
                 bsodLive, "https://ramtestpro-reports.bangachieu2.workers.dev/r/TP-SMOKE1");
             Console.WriteLine("FULL HTML Report ({0} tests): {1}", engine.PatternResults.Count, report);
             return ok && nativeOk && spdOk && mapOk && thOk && peOk && addrOk && xmpOk && dumpOk && wizOk && qrOk && coldOk
-                && gpuOk && rdtscOk && famOk && smbiosOk && ckptOk && icOk && donorOk && bridgeOk
+                && gpuOk && rdtscOk && famOk && smbiosOk && ckptOk && icOk && donorOk && bridgeOk && embChOk && embRwOk && cleanWsOk
                 && diag.TotalErrors == 0 && engine.PatternResults.Count == 23 && latPts.Count >= 6 ? 0 : 1;
+        }
+
+        private static int RunProvisionAll()
+        {
+            Console.WriteLine("=== RAMTEST PRO v{0} FULL AUTO-PROVISIONER ===", Updater.CurrentVersion);
+            string summary = AutoProvisioner.EnsureAllDriversAndEngines(true, Console.WriteLine);
+            Console.WriteLine("--- SUMMARY ---");
+            Console.WriteLine(AutoProvisioner.GetProvisioningSummary());
+            bool ok = !string.IsNullOrEmpty(SpdHardwareBridge.FindCh341DllPath()) && SpdHardwareBridge.IsSpdRwInstalled();
+            return ok ? 0 : 1;
         }
     }
 }

@@ -789,8 +789,9 @@ namespace RamTestPro
 
         public static string FindExternalTool(params string[] exeNames)
         {
+            AutoProvisioner.EnsureEmbeddedExtracted();
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            string[] dirs = { baseDir, Path.Combine(baseDir, "tools") };
+            string[] dirs = { baseDir, AutoProvisioner.SpdRwDir, AutoProvisioner.ToolsDir, ThermalMonitor.SensorEngineDir, Path.Combine(baseDir, "tools") };
             for (int d = 0; d < dirs.Length; d++)
             {
                 if (!Directory.Exists(dirs[d])) continue;

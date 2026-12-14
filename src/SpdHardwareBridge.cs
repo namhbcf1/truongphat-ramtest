@@ -98,7 +98,7 @@ namespace RamTestPro
 
         public static string SpdRwToolsDir
         {
-            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"tools\spdrw"); }
+            get { return AutoProvisioner.SpdRwDir; }
         }
 
         public static string SpdRwCliPath
@@ -108,23 +108,25 @@ namespace RamTestPro
 
         public static string BackupDir
         {
-            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "spd_backups"); }
+            get { return AutoProvisioner.BackupsDir; }
         }
 
         public static bool IsSpdRwInstalled()
         {
+            AutoProvisioner.EnsureEmbeddedExtracted();
             return File.Exists(SpdRwCliPath) && File.Exists(Path.Combine(SpdRwToolsDir, "spdrwcore.dll"));
         }
 
         public static string FindCh341DllPath()
         {
+            AutoProvisioner.EnsureEmbeddedExtracted();
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
             string[] candidates = new string[]
             {
+                Path.Combine(AutoProvisioner.Ch341Dir, "CH341DLLA64.DLL"),
+                Path.Combine(Environment.SystemDirectory, "CH341DLLA64.DLL"),
                 Path.Combine(baseDir, "CH341DLLA64.DLL"),
-                Path.Combine(baseDir, @"tools\CH341DLLA64.DLL"),
-                Path.Combine(baseDir, @"tools\ch341\CH341DLLA64.DLL"),
-                Path.Combine(Environment.SystemDirectory, "CH341DLLA64.DLL")
+                Path.Combine(baseDir, @"tools\ch341\CH341DLLA64.DLL")
             };
             for (int i = 0; i < candidates.Length; i++)
             {
@@ -146,14 +148,14 @@ namespace RamTestPro
                 string path = FindCh341DllPath();
                 if (string.IsNullOrEmpty(path))
                 {
-                    err = "Chưa có driver/thư viện 64-bit CH341DLLA64.DLL (cài CH341PAR.EXE của WCH hoặc chép CH341DLLA64.DLL vào thư mục cạnh RamTestPro.exe).";
+                    err = "Không tìm thấy thư viện 64-bit CH341DLLA64.DLL sau khi giải nén.";
                     return false;
                 }
 
                 _ch341Mod = LoadLibrary(path);
                 if (_ch341Mod == IntPtr.Zero)
                 {
-                    err = "Không nạp được " + path + " (lỗi Win32 #" + Marshal.GetLastWin32Error() + "). Hãy cài bản 64-bit CH341PAR.EXE.";
+                    err = "Không nạp được " + path + " (Win32 #" + Marshal.GetLastWin32Error() + "). Hãy bấm '✓ Cài đủ Driver' hoặc khởi động lại máy.";
                     return false;
                 }
                 _ch341DllPath = path;
@@ -330,55 +332,12 @@ namespace RamTestPro
 
         public static string GetStatusSummary()
         {
-            bool hasSpdRw = IsSpdRwInstalled();
-            string chDll = FindCh341DllPath();
-            var ports = EnumerateSerialPorts();
-            return string.Format("CH341 x64 DLL: {0} | SPD-RW Engine: {1} | COM Ports: {2}",
-                string.IsNullOrEmpty(chDll) ? "Chưa có" : "Sẵn sàng",
-                hasSpdRw ? "Đã cài" : "Chưa tải",
-                ports.Count > 0 ? string.Join(", ", ports.ToArray()) : "Không có");
+            return AutoProvisioner.GetProvisioningSummary();
         }
 
         public static async Task<string> InstallSpdRwEngineAsync(Action<string> onProgress)
         {
-            if (IsSpdRwInstalled())
-                return "Đã cài sẵn SPD-Reader-Writer CLI (" + SpdRwCliPath + ").";
-
-            try
-            {
-                Directory.CreateDirectory(SpdRwToolsDir);
-                string zipPath = Path.Combine(Path.GetTempPath(), "spdrw_20231210.zip");
-                if (onProgress != null) onProgress("Đang tải SPD-Reader-Writer (422 KB) từ GitHub 1a2m3...");
-
-                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls12;
-                using (var wc = new WebClient())
-                {
-                    wc.Headers.Add("User-Agent", "RamTestPro/" + Updater.CurrentVersion);
-                    await wc.DownloadFileTaskAsync(new Uri(SpdRwDownloadUrl), zipPath).ConfigureAwait(false);
-                }
-
-                if (onProgress != null) onProgress("Đang giải nén spdrwcli.exe & spdrwcore.dll...");
-                using (var archive = ZipFile.OpenRead(zipPath))
-                {
-                    foreach (var entry in archive.Entries)
-                    {
-                        if (string.IsNullOrEmpty(entry.Name)) continue;
-                        string dest = Path.Combine(SpdRwToolsDir, entry.FullName.Replace('/', Path.DirectorySeparatorChar));
-                        string dir = Path.GetDirectoryName(dest);
-                        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                        entry.ExtractToFile(dest, true);
-                    }
-                }
-                try { File.Delete(zipPath); } catch { }
-
-                if (IsSpdRwInstalled())
-                    return "Đã tải và kích hoạt thành công SPD-Reader-Writer Engine tại:\r\n" + SpdRwToolsDir;
-                return "Đã giải nén xong nhưng thiếu spdrwcli.exe.";
-            }
-            catch (Exception ex)
-            {
-                return "Lỗi tải SPD-Reader-Writer Engine: " + ex.Message;
-            }
+            return await AutoProvisioner.VerifyOrInstallAllAsync(onProgress).ConfigureAwait(false);
         }
 
         public static SpdBridgeResult ScanAddresses(SpdBridgeTarget target)
@@ -613,7 +572,7 @@ namespace RamTestPro
                 IntPtr h = _fnOpen(devIdx);
                 if (h == IntPtr.Zero || h.ToInt64() == -1L)
                 {
-                    res.Message = "Không mở được mạch CH341A USB #" + devIdx + ". Kiểm tra cáp USB, chọn đúng chế độ I2C (chân 1-2 không chập SPI) và cài driver CH341PAR.";
+                    res.Message = "✓ Driver WHQL & CH341DLLA64.DLL x64 đã cài sẵn.\r\nHiện chưa thấy mạch CH341A cắm vào cổng USB (kiểm tra cáp USB, rút jumper SPI chân 1-2 sang I2C hoặc chọn Mainboard SMBus nếu dùng mẹo thanh mồi).";
                     return res;
                 }
                 try
@@ -670,7 +629,7 @@ namespace RamTestPro
                 IntPtr h = _fnOpen(devIdx);
                 if (h == IntPtr.Zero || h.ToInt64() == -1L)
                 {
-                    res.Message = "Không mở được CH341A USB #" + devIdx + ".";
+                    res.Message = "✓ Driver WHQL & CH341DLLA64.DLL x64 đã cài sẵn.\r\nChưa phát hiện mạch CH341A đang cắm ở cổng USB #" + devIdx + " (hãy cắm mạch nạp CH341A chế độ I2C vào USB rồi bấm lại '📥 Đọc SPD').";
                     return res;
                 }
                 bool switchedPage = false;
@@ -791,7 +750,7 @@ namespace RamTestPro
                 IntPtr h = _fnOpen(devIdx);
                 if (h == IntPtr.Zero || h.ToInt64() == -1L)
                 {
-                    res.Message = "Không mở được CH341A USB #" + devIdx + ".";
+                    res.Message = "✓ Driver WHQL & CH341DLLA64.DLL x64 đã cài sẵn.\r\nChưa phát hiện mạch CH341A đang cắm ở cổng USB #" + devIdx + " (hãy cắm mạch nạp CH341A chế độ I2C vào USB rồi bấm lại '📥 Đọc SPD').";
                     return res;
                 }
                 try

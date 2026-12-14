@@ -204,6 +204,13 @@ namespace RamTestPro
                 };
             }
             FormClosed += (s, e) => { _thermalMonitor.Dispose(); };
+            AutoProvisioner.EnsureEmbeddedExtracted();
+            if (!_winPeAuto)
+            {
+                AutoProvisioner.EnsureDriversAndEnginesBackgroundAsync(
+                    msg => SafeUi(() => { if (_txtLog != null) _txtLog.AppendText("[AUTO-SETUP] " + msg + Environment.NewLine); }),
+                    () => SafeUi(() => { RefreshThermalSnapshotOnce(); RefreshProgrammerTargets(); RefreshWinPePreflight(); }));
+            }
             RefreshThermalSnapshotOnce();
             RefreshBsodScan();
         }
@@ -220,9 +227,25 @@ namespace RamTestPro
 
         private void SafeUi(Action action)
         {
-            if (IsDisposed) return;
-            if (InvokeRequired) BeginInvoke(action);
-            else action();
+            if (IsDisposed || Disposing || !IsHandleCreated) return;
+            try
+            {
+                if (InvokeRequired)
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        if (!IsDisposed && !Disposing && IsHandleCreated)
+                        {
+                            try { action(); } catch { }
+                        }
+                    }));
+                }
+                else
+                {
+                    action();
+                }
+            }
+            catch { }
         }
 
         private void StyleDarkGrid(DataGridView g)
@@ -809,8 +832,8 @@ namespace RamTestPro
             var fBridge = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
             var lblBridge = new Label { Text = "Công cụ ngoài:", AutoSize = true, Margin = new Padding(0, 8, 10, 0), ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
 
-            var bSpdRw = CreateActionButton(SpdAnalyzer.FindExternalTool("SpdReaderWriter.exe") != null ? "● SPD-Reader-Writer" : "↗ SPD-Reader-Writer", new Size(146, 32), Color.FromArgb(30, 58, 138));
-            bSpdRw.Click += (s, e) => SpdAnalyzer.LaunchExternalOrUrl("https://github.com/1a2m3/SPD-Reader-Writer", "SpdReaderWriter.exe");
+            var bSpdRw = CreateActionButton("● SPD-Reader-Writer", new Size(146, 32), Color.FromArgb(30, 58, 138));
+            bSpdRw.Click += async (s, e) => { string r = await AutoProvisioner.LaunchOrInstallToolAsync("spdrwgui", null); if (_txtSpdAlert != null) _txtSpdAlert.Text = r; };
 
             var bDdr5 = CreateActionButton(SpdAnalyzer.FindExternalTool("DDR5XMPEditor.exe") != null ? "● DDR5 XMP Editor" : "↗ DDR5 XMP Editor", new Size(138, 32), Color.FromArgb(51, 65, 85));
             bDdr5.Click += (s, e) => SpdAnalyzer.LaunchExternalOrUrl("https://github.com/ec-/DDR5XMPEditor", "DDR5XMPEditor.exe");
@@ -991,8 +1014,8 @@ namespace RamTestPro
                 RefreshThermalSnapshotOnce();
                 MessageBox.Show(msg, "Cảm biến nhiệt RAM & Điện áp", MessageBoxButtons.OK, MessageBoxIcon.Information);
             };
-            var btnLhm = CreateActionButton("↗ LibreHardwareMonitor", new Size(168, 34), Color.FromArgb(51, 65, 85));
-            btnLhm.Click += (s, e) => SpdAnalyzer.LaunchExternalOrUrl("https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases", "LibreHardwareMonitor.exe");
+            var btnLhm = CreateActionButton("● LibreHardwareMonitor", new Size(168, 34), Color.FromArgb(51, 65, 85));
+            btnLhm.Click += async (s, e) => { string r = await AutoProvisioner.LaunchOrInstallToolAsync("lhm", p => SafeUi(() => { _txtThermVerdict.Text = p; })); _txtThermVerdict.Text = r; RefreshThermalSnapshotOnce(); };
             f.Controls.AddRange(new Control[] { btnRead, btnAutoSensor, btnDemoHeat, btnLhm });
             barCard.Controls.Add(f);
             root.Controls.Add(barCard, 0, 1);
@@ -1288,8 +1311,8 @@ namespace RamTestPro
             btnSyncUsb.Click += OnSyncUsbReportsClick;
             var btnMakeKit = CreateActionButton("🛠️ Dựng ADK", new Size(94, 30), Color.FromArgb(51, 65, 85));
             btnMakeKit.Click += OnCreateWinPeKitClick;
-            var btnRufus = CreateActionButton("↗ Rufus", new Size(68, 30), Color.FromArgb(51, 65, 85));
-            btnRufus.Click += (s, e) => SpdAnalyzer.LaunchExternalOrUrl(WinPeBuilder.RufusUrl);
+            var btnRufus = CreateActionButton("● Rufus", new Size(68, 30), Color.FromArgb(51, 65, 85));
+            btnRufus.Click += async (s, e) => { string r = await AutoProvisioner.LaunchOrInstallToolAsync("rufus", p => SafeUi(() => { _lblPeSummary.Text = p; _lblPeSummary.ForeColor = Theme.AccentCyan; })); _lblPeSummary.Text = r; };
             var btnMt86 = CreateActionButton("➕ Memtest86+", new Size(112, 30), Color.FromArgb(146, 64, 14));
             btnMt86.Click += OnInstallMemtest86PlusClick;
             var btnSchedMem = CreateActionButton("🔄 Hẹn 99.9%", new Size(102, 30), Color.FromArgb(30, 58, 138));
@@ -1557,7 +1580,7 @@ namespace RamTestPro
             }
         }
 
-        private void OnCreateWinPeKitClick(object sender, EventArgs e)
+        private async void OnCreateWinPeKitClick(object sender, EventArgs e)
         {
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
             if (_machine == null || !_machine.IsWinPe)
@@ -1574,11 +1597,23 @@ namespace RamTestPro
                 string outDir = Path.Combine(baseDir, "RamTestPro_WinPE_Kit");
                 WinPeBuilder.CreateKit(outDir);
                 var pre = WinPeBuilder.RunPreflight();
+                if (!pre.ReadyToBuild)
+                {
+                    _lblPeSummary.Text = "⏳ Đang tự động cài Windows ADK Deployment Tools + WinPE Add-on...";
+                    _lblPeSummary.ForeColor = Theme.AccentCyan;
+                    string adkRes = await AutoProvisioner.EnsureWindowsAdkInstalledAsync(p => SafeUi(() =>
+                    {
+                        _lblPeSummary.Text = p;
+                        _lblPeSummary.ForeColor = Theme.AccentCyan;
+                    }));
+                    _lblPeSummary.Text = adkRes;
+                    pre = WinPeBuilder.RunPreflight();
+                }
                 RefreshWinPePreflight();
                 if (pre.ReadyToBuild)
                 {
                     var ans = MessageBox.Show(
-                        "Đã xuất bộ tạo USB Boot WinPE chuẩn tại:\n" + outDir + "\n\nMáy đã đủ Windows ADK + WinPE add-on. Bạn có muốn chạy 'Tao_USB_WinPE_RamTestPro.cmd' để tạo ISO / USB ngay không?",
+                        "Đã chuẩn bị xong bộ dựng WinPE tại:\n" + outDir + "\n\nWindows ADK + WinPE Add-on đã sẵn sàng. Chạy 'Tao_USB_WinPE_RamTestPro.cmd' ngay không?",
                         "Bộ tạo USB Boot WinPE", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
                     if (ans == DialogResult.Yes)
                         Process.Start(new ProcessStartInfo(Path.Combine(outDir, "Tao_USB_WinPE_RamTestPro.cmd")) { UseShellExecute = true, WorkingDirectory = outDir });
@@ -1588,7 +1623,7 @@ namespace RamTestPro
                 else
                 {
                     MessageBox.Show(
-                        "Đã xuất bộ tạo USB Boot WinPE tại:\n" + outDir + "\n\nGồm: Tao_USB_WinPE_RamTestPro.cmd (3 chế độ: ISO / USB ≤32GB / USB >32GB 2 phân vùng), Cai_ADK_Nhanh.cmd, startnet.cmd (có CLI fallback) và HUONG_DAN.txt.\n\nCài Windows ADK (chỉ cần tích Deployment Tools) + WinPE add-on rồi chạy file .cmd bằng quyền Admin!",
+                        "Đã xuất bộ tạo USB Boot WinPE tại:\n" + outDir + "\n\nLưu ý: Bạn vẫn có thể bấm '⬇ Tải .ISO (Rufus)' hoặc '💾 Ghi thẳng USB' trực tiếp mà KHÔNG cần ADK!",
                         "Bộ tạo USB Boot WinPE", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     try { Process.Start("explorer.exe", outDir); } catch { }
                 }
@@ -2422,15 +2457,15 @@ namespace RamTestPro
             var btnWriteProg = CreateActionButton("⚡ Nạp FW", new Size(80, 32), Color.FromArgb(180, 45, 58));
             btnWriteProg.Font = smBtn; btnWriteProg.Dock = DockStyle.Fill; btnWriteProg.Margin = new Padding(0, 2, 4, 2);
             btnWriteProg.Click += OnProgWriteClick;
-            var btnInstallRw = CreateActionButton("⚙ SPD-RW", new Size(80, 32), Color.FromArgb(15, 118, 110));
+            var btnInstallRw = CreateActionButton("✓ Cài Hết", new Size(80, 32), Color.FromArgb(15, 118, 110));
             btnInstallRw.Font = smBtn; btnInstallRw.Dock = DockStyle.Fill; btnInstallRw.Margin = new Padding(0, 2, 4, 2);
             btnInstallRw.Click += OnInstallSpdRwClick;
             var btnExportIno = CreateActionButton("📦 Code .INO", new Size(80, 32), Color.FromArgb(51, 65, 85));
             btnExportIno.Font = smBtn; btnExportIno.Dock = DockStyle.Fill; btnExportIno.Margin = new Padding(0, 2, 4, 2);
             btnExportIno.Click += OnExportArduinoInoClick;
-            var btnCh341Drv = CreateActionButton("↗ CH341DRV", new Size(80, 32), Color.FromArgb(51, 65, 85));
+            var btnCh341Drv = CreateActionButton("↗ SPD GUI", new Size(80, 32), Color.FromArgb(51, 65, 85));
             btnCh341Drv.Font = smBtn; btnCh341Drv.Dock = DockStyle.Fill; btnCh341Drv.Margin = new Padding(0, 2, 0, 2);
-            btnCh341Drv.Click += (s, e) => { try { Process.Start(new ProcessStartInfo("https://www.wch-ic.com/downloads/CH341PAR_EXE.html") { UseShellExecute = true }); } catch { } };
+            btnCh341Drv.Click += async (s, e) => { string r = await AutoProvisioner.LaunchOrInstallToolAsync("spdrwgui", AppendRescueLog); AppendRescueLog(r); };
             r1.Controls.Add(btnScanProg, 0, 0);
             r1.Controls.Add(btnReadProg, 1, 0);
             r1.Controls.Add(btnClearRswp, 2, 0);
@@ -2685,10 +2720,11 @@ namespace RamTestPro
 
         private async void OnInstallSpdRwClick(object sender, EventArgs e)
         {
-            string msg = await SpdHardwareBridge.InstallSpdRwEngineAsync(p => AppendRescueLog(p));
+            string msg = await AutoProvisioner.VerifyOrInstallAllAsync(p => AppendRescueLog(p));
             RefreshProgrammerTargets();
+            RefreshThermalSnapshotOnce();
             AppendRescueLog(msg);
-            MessageBox.Show(msg, "SPD-Reader-Writer Engine", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(msg, "Tự cài đặt trọn bộ Driver & Công cụ", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void OnExportArduinoInoClick(object sender, EventArgs e)
@@ -2783,6 +2819,18 @@ namespace RamTestPro
             {
                 DrawToBitmap(bmp1, new Rectangle(0, 0, Width, Height));
                 bmp1.Save(Path.Combine(outDir, "v27_ws3_dead_ram.png"), System.Drawing.Imaging.ImageFormat.Png);
+            }
+            SwitchWorkspace(4, 0);
+            for (int w = 0; w < 30 && (_gridPeChecks == null || _gridPeChecks.Rows.Count < 4); w++)
+            {
+                Application.DoEvents();
+                System.Threading.Thread.Sleep(40);
+            }
+            Application.DoEvents();
+            using (var bmp2 = new Bitmap(Width, Height))
+            {
+                DrawToBitmap(bmp2, new Rectangle(0, 0, Width, Height));
+                bmp2.Save(Path.Combine(outDir, "v28_ws4_usb.png"), System.Drawing.Imaging.ImageFormat.Png);
             }
             Close();
         }

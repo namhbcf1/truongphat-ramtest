@@ -26,8 +26,11 @@ if ($Version) {
 
 $iconArg = if (Test-Path "src\app.ico") { "/win32icon:src\app.ico" } else { "" }
 $manifestArg = if (Test-Path "src\app.manifest") { "/win32manifest:src\app.manifest" } else { "" }
+$resArgs = @()
+if (Test-Path "src\embedded\ch341par.zip") { $resArgs += "/resource:src\embedded\ch341par.zip,RamTestPro.ch341par.zip" }
+if (Test-Path "src\embedded\spdrw.zip") { $resArgs += "/resource:src\embedded\spdrw.zip,RamTestPro.spdrw.zip" }
 
-& $csc /nologo /platform:x64 /unsafe /optimize+ /debug- /target:winexe $iconArg $manifestArg `
+& $csc /nologo /platform:x64 /unsafe /optimize+ /debug- /target:winexe $iconArg $manifestArg $resArgs `
     /out:"RamTestPro.exe" `
     /r:System.dll `
     /r:System.Core.dll `
@@ -36,7 +39,7 @@ $manifestArg = if (Test-Path "src\app.manifest") { "/win32manifest:src\app.manif
     /r:System.IO.Compression.FileSystem.dll `
     /r:System.Management.dll `
     /r:System.Windows.Forms.dll `
-    src\AssemblyInfo.cs src\Program.cs src\HardwareInfo.cs src\SpdAnalyzer.cs src\DonorSpdGenerator.cs src\SpdHardwareBridge.cs src\AddressMapper.cs src\ThermalMonitor.cs src\WinPeBuilder.cs src\AdvancedDiagnostics.cs src\GpuSharedRamStressor.cs src\NativeMemoryOps.cs src\AweMemoryManager.cs src\FlightRecorder.cs src\DiagnosticsReporter.cs src\Updater.cs src\RamTestEngine.cs src\VisualControls.cs src\MainForm.cs
+    src\AssemblyInfo.cs src\Program.cs src\AutoProvisioner.cs src\HardwareInfo.cs src\SpdAnalyzer.cs src\DonorSpdGenerator.cs src\SpdHardwareBridge.cs src\AddressMapper.cs src\ThermalMonitor.cs src\WinPeBuilder.cs src\AdvancedDiagnostics.cs src\GpuSharedRamStressor.cs src\NativeMemoryOps.cs src\AweMemoryManager.cs src\FlightRecorder.cs src\DiagnosticsReporter.cs src\Updater.cs src\RamTestEngine.cs src\VisualControls.cs src\MainForm.cs
 
 if ($LASTEXITCODE -ne 0) { throw "Build failed with exit code $LASTEXITCODE" }
 

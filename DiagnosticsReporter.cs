@@ -43,6 +43,7 @@ namespace RamTestPro
         public DimmLocateResult DimmLocate;
         public ThermalAnalysis ThermalSummary;
         public List<ThermalSample> ThermalSamples;
+        public BsodHistoryReport BsodReport;
     }
 
     /// <summary>
@@ -56,7 +57,7 @@ namespace RamTestPro
         public const string CollectorUrl = BaseUrl + "/v1/events";
         public const string ReportsUrl = BaseUrl + "/v1/reports";
         public const string DashboardUrl = BaseUrl + "/";
-        public const string AppVersion = "2.4.3";
+        public const string AppVersion = "2.5.0";
 
         private static int _osBuild = 0;
         private static string _model;
@@ -535,6 +536,56 @@ namespace RamTestPro
                     sb.Append("]},");
                 }
 
+                // Step-by-step Technician Decision Tree, Address-Line & XMP checks
+                if (diag != null && diag.DecisionTreeSteps != null && diag.DecisionTreeSteps.Count > 0)
+                {
+                    sb.Append("\"decision_tree\":[");
+                    for (int i = 0; i < Math.Min(8, diag.DecisionTreeSteps.Count); i++)
+                    {
+                        if (i > 0) sb.Append(",");
+                        sb.AppendFormat("\"{0}\"", JsonEscape(CleanText(diag.DecisionTreeSteps[i], 240, "")));
+                    }
+                    sb.Append("],");
+                }
+                if (diag != null && diag.AddressLineCheck != null && diag.AddressLineCheck.Applicable)
+                {
+                    sb.AppendFormat(inv, "\"addr_fault\":{{\"suspect\":{0},\"bit\":{1},\"pairs\":{2},\"summary\":\"{3}\"}},",
+                        diag.AddressLineCheck.IsSuspect ? "true" : "false",
+                        diag.AddressLineCheck.SuspectBit,
+                        diag.AddressLineCheck.MirrorPairCount,
+                        JsonEscape(CleanText(diag.AddressLineCheck.Summary, 240, "")));
+                }
+                if (diag != null && diag.XmpCheck != null)
+                {
+                    sb.AppendFormat(inv, "\"xmp_check\":{{\"oc\":{0},\"likely\":{1},\"active\":{2},\"jedec\":{3},\"summary\":\"{4}\"}},",
+                        diag.XmpCheck.IsOverclocked ? "true" : "false",
+                        diag.XmpCheck.LikelyOcInstability ? "true" : "false",
+                        diag.XmpCheck.ActiveSpeedMTs,
+                        diag.XmpCheck.JedecBaselineMTs,
+                        JsonEscape(CleanText(diag.XmpCheck.Summary, 240, "")));
+                }
+                if (ctx.BsodReport != null)
+                {
+                    var bs = ctx.BsodReport;
+                    sb.AppendFormat(inv, "\"bsod\":{{\"total\":{0},\"ram_likely\":{1},\"summary\":\"{2}\",\"items\":[",
+                        bs.Entries != null ? bs.Entries.Count : 0, bs.RamRelatedCount,
+                        JsonEscape(CleanText(bs.Summary, 220, "")));
+                    if (bs.Entries != null)
+                    {
+                        for (int i = 0; i < Math.Min(10, bs.Entries.Count); i++)
+                        {
+                            if (i > 0) sb.Append(",");
+                            var be = bs.Entries[i];
+                            sb.AppendFormat(inv, "{{\"time\":\"{0:dd/MM HH:mm}\",\"code\":\"{1}\",\"name\":\"{2}\",\"ram\":{3},\"src\":\"{4}\",\"hint\":\"{5}\"}}",
+                                be.Time, JsonEscape(be.CodeHex), JsonEscape(CleanText(be.Name, 40, "")),
+                                be.IsRamLikely ? "true" : "false",
+                                JsonEscape(CleanText(be.Source, 48, "")),
+                                JsonEscape(CleanText(be.Hint, 180, "")));
+                        }
+                    }
+                    sb.Append("]},");
+                }
+
                 // WHEA messages
                 sb.Append("\"whea_messages\":[");
                 if (ctx.Whea != null && ctx.Whea.RecentMessages != null)
@@ -637,6 +688,11 @@ namespace RamTestPro
         }
     }
 }
+
+
+
+
+
 
 
 

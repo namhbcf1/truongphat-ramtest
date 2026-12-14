@@ -13,10 +13,11 @@ namespace RamTestPro
 {
     public enum TestMode
     {
-        Quick,    // Nhanh: 4 bài (OwnAddr, March C-, Checkerboard, Random)
-        Standard, // Chuẩn: 7 bài
-        Deep,     // Sâu: Đủ 12 bài (+Rowhammer CLFLUSH, Modulo-20, IMC Math, Bit Fade)
-        Extreme   // Cực hạn: Chạy liên tục 12 bài ép nhiệt tới khi bấm Dừng
+        Quick,          // Nhanh: 4 bài (OwnAddr, March C-, Checkerboard, Random)
+        Standard,       // Chuẩn: 7 bài
+        Deep,           // Sâu: Đủ 22 bài bán dẫn + OC + Signal Integrity
+        Extreme,        // Cực hạn: Chạy liên tục 22 bài ép nhiệt tới khi bấm Dừng
+        ColdToHotSoak   // Lạnh -> Nóng: Quét nguội tức thì + Ép nhiệt IMC/AVX2 + Deep Bit-Fade 25s
     }
 
     public class RamErrorRecord
@@ -118,6 +119,9 @@ namespace RamTestPro
         public List<string> Details = new List<string>();
         public List<string> Recommendations = new List<string>();
         public List<ulong> FaultyPhysicalPages = new List<ulong>();
+        public AddressLineFaultResult AddressLineCheck;
+        public XmpOverclockResult XmpCheck;
+        public List<string> DecisionTreeSteps = new List<string>();
     }
 
     public class RamTestEngine
@@ -195,6 +199,32 @@ namespace RamTestPro
                         "Many-Sided Rowhammer (8-Row TRR)",
                         "Mirror Move & Random Stride (TM5)",
                         "FFT / VT3 Butterfly (y-cruncher)"
+                    };
+                case TestMode.ColdToHotSoak:
+                    // Fast cold sweep BEFORE DIMMs heat up -> full thermal load -> extended Bit Fade soak
+                    return new List<string> {
+                        "Own Address (CLFLUSH)",
+                        "March C- (10N • CLFLUSH)",
+                        "Row-Miss / Bank Thrashing (8KB/16KB)",
+                        "March SS (22N • RDF/DRDF)",
+                        "March LR (14N • Linked Faults)",
+                        "March RAW (26N • Read-After-Write)",
+                        "GALPAT Window (Sense Amplifier)",
+                        "Solid Bits (AVX2/MOVNTI+CLFLUSH)",
+                        "Checkerboard (AVX2/MOVNTI+CLFLUSH)",
+                        "Walking Ones/Zeros",
+                        "Moving Inversions 64-bit (CLFLUSH)",
+                        "Random 64-bit (Xorshift64*)",
+                        "Block Move",
+                        "Modulo-20 (Nhiễu ô nhớ)",
+                        "Many-Sided Rowhammer (8-Row TRR)",
+                        "SSO / SSN (0x00↔0xFF • Vdroop)",
+                        "PRBS31 Victim-Aggressor (Crosstalk)",
+                        "AVX2 VMOVNTDQ Saturation (IMC)",
+                        "Atomic Contention & False Sharing",
+                        "Mirror Move & Random Stride (TM5)",
+                        "FFT / VT3 Butterfly (y-cruncher)",
+                        "Thermal-Loaded Bit Fade (Rò điện tích)"
                     };
                 default:
                     // Full 22 Semiconductor + OC + Signal Integrity Suite
@@ -333,7 +363,7 @@ namespace RamTestPro
                         {
                             int tid = t;
                             AllocatedMemoryBlock blk = blocks[tid];
-                            bool longSoak = (isUnlimited || totalPasses >= 4);
+                            bool longSoak = (isUnlimited || totalPasses >= 4 || mode == TestMode.ColdToHotSoak);
                             tasks[t] = Task.Run(() =>
                             {
                                 if (currentPattern.StartsWith("Atomic Contention"))
@@ -1350,18 +1380,39 @@ namespace RamTestPro
                 for (int i = 0; i < 6; i++)
                     addDemo("March C- (Demo Bit 18)", baseVa + (ulong)(i * 4096), basePa + (ulong)(i * 4096), 0x0000000000000000UL, 1UL << 18);
             }
-            else
+            else if (scenario == 2)
             {
                 Log("[DEMO] Kịch bản 3: Lỗi rải toàn bộ 8 chip (Chân vàng bẩn / XMP / IMC).");
                 for (int lane = 0; lane < 8; lane++)
                     addDemo("Rowhammer/Random (Demo XMP)", baseVa + (ulong)(lane * 4096), basePa + (ulong)(lane * 4096), 0xF0F0F0F0F0F0F0F0UL, 0xF0F0F0F0F0F0F0F0UL ^ (1UL << (lane * 8 + 2)));
             }
+            else
+            {
+                Log("[DEMO] Kịch bản 4: Nghi đứt/chập đường Địa chỉ Bit A17 (2^17 = 128 KB) — Cảnh báo KHÔNG nhấc nhầm chip nhớ!");
+                var addrErrs = AddressLineFaultDetector.CreateSyntheticAddressLineErrors(basePa);
+                foreach (var ae in addrErrs)
+                    addDemo(ae.PatternName, ae.VirtualAddress, ae.PhysicalAddress, ae.Expected, ae.Actual);
+            }
         }
 
         public FaultDiagnosis AnalyzeErrors(WheaErrorSummary whea, int stickCount)
         {
+            var fakeSticks = new List<RamStickInfo>();
+            for (int i = 0; i < stickCount; i++) fakeSticks.Add(new RamStickInfo { DeviceLocator = "Slot " + (i + 1) });
+            return AnalyzeErrors(whea, fakeSticks, null, null, null, null);
+        }
+
+        public FaultDiagnosis AnalyzeErrors(
+            WheaErrorSummary whea,
+            List<RamStickInfo> sticks,
+            SpdDecodeResult spd = null,
+            DimmLocateResult loc = null,
+            ThermalAnalysis therm = null,
+            BsodHistoryReport bsod = null)
+        {
             var diag = new FaultDiagnosis();
             var list = _errors.ToArray();
+            int stickCount = sticks != null ? sticks.Count : 0;
             diag.TotalErrors = Interlocked.Read(ref _totalErrors);
             var unique = new HashSet<ulong>();
             long z2o = 0, o2z = 0;
@@ -1378,12 +1429,15 @@ namespace RamTestPro
             }
             diag.UniqueAddresses = unique.Count;
             diag.FaultyPhysicalPages = _faultyPhysicalPages.Keys.OrderBy(k => k).ToList();
+            diag.AddressLineCheck = AddressLineFaultDetector.Analyze(list);
+            diag.XmpCheck = XmpOverclockDetector.Analyze(sticks, spd, diag);
 
             if (diag.TotalErrors == 0 && (whea == null || whea.TotalEvents == 0))
             {
                 diag.HealthScore = 100;
                 diag.FaultClassification = "Hoàn hảo (0 lỗi)";
                 diag.Verdict = "KẾT QUẢ: KHÔNG PHÁT HIỆN LỖI RAM trên vùng đã kiểm tra (Điểm sức khỏe: 100/100).";
+                diag.DecisionTreeSteps = FaultDecisionTreeBuilder.Build(diag, whea, sticks, loc, therm, diag.AddressLineCheck, diag.XmpCheck, bsod);
                 return diag;
             }
 
@@ -1393,6 +1447,7 @@ namespace RamTestPro
                 diag.FaultClassification = "Lỗi ECC/WHEA ẩn";
                 diag.Verdict = string.Format("KẾT QUẢ: Phần mềm không thấy lỗi nhưng phần cứng ECC/WHEA ghi nhận {0} sự kiện ({1} không sửa được).", whea.TotalEvents, whea.UncorrectedEvents);
                 diag.Recommendations.Add("• Kiểm tra lại thanh RAM ECC trong Event Viewer (WHEA-Logger) và thay thanh báo lỗi sớm.");
+                diag.DecisionTreeSteps = FaultDecisionTreeBuilder.Build(diag, whea, sticks, loc, therm, diag.AddressLineCheck, diag.XmpCheck, bsod);
                 return diag;
             }
 
@@ -1404,18 +1459,24 @@ namespace RamTestPro
             diag.HealthScore = Math.Max(5, 80 - (int)Math.Min(50, diag.TotalErrors * 3) - faultyLanes * 5);
             diag.Verdict = string.Format("KẾT QUẢ: PHÁT HIỆN {0} LỖI ({1} địa chỉ) • Dạng lỗi: {2} • Điểm: {3}/100.", diag.TotalErrors, diag.UniqueAddresses, flipType, diag.HealthScore);
 
-            if (faultyBits == 1)
+            if (diag.AddressLineCheck != null && diag.AddressLineCheck.IsSuspect)
+            {
+                diag.FaultClassification = string.Format("Nghi lỗi Đường địa chỉ (Bit A{0}) / Khe DIMM", diag.AddressLineCheck.SuspectBit >= 0 ? diag.AddressLineCheck.SuspectBit : 12);
+                diag.Details.Add("• " + diag.AddressLineCheck.Summary);
+                diag.Recommendations.Add("• KHÔNG vội nhấc chip dữ liệu DQ! Hãy vệ sinh chân vàng RAM, kiểm tra khe DIMM và đo đường địa chỉ CA/RA/BG/BA trước.");
+            }
+            else if (faultyBits == 1)
             {
                 diag.FaultClassification = "Lỗi 1 bit đơn lẻ (" + flipType + ")";
                 diag.Details.Add("• Phân loại: Hỏng đúng 1 cell/đường bit duy nhất (" + flipType + ").");
-                diag.Recommendations.Add("• Nếu là RAM thanh tháo rời: thay đúng chip thuộc lane bị tô đỏ (dùng tab 'Dò mặt lỗi' nếu là RAM 2 mặt).");
-                diag.Recommendations.Add("• Nếu là RAM hàn onboard laptop: vào tab 'Cứu RAM Onboard' để khóa vĩnh viễn trang nhớ lỗi bằng Windows BadMemoryList!");
+                diag.Recommendations.Add("• Nếu là RAM thanh tháo rời: thay đúng chip thuộc lane bị tô đỏ (dùng 'Dò nhiệt 2 mặt' nếu là RAM 2 mặt).");
+                diag.Recommendations.Add("• Nếu là RAM hàn onboard laptop: vào 'Cứu hộ & Nhật ký -> Khóa PFN Onboard' để khóa vĩnh viễn trang nhớ lỗi bằng 1 chạm!");
             }
             else if (faultyLanes == 1)
             {
                 diag.FaultClassification = "Lỗi cục bộ 1 chip nhớ (1 byte lane)";
                 diag.Details.Add("• Phân loại: Lỗi gói gọn trong 1 lane 8-bit -> nghi ngờ hỏng đúng 1 chip IC (hoặc cặp DQ trước/sau).");
-                diag.Recommendations.Add("• Dùng tab 'Dò mặt lỗi' kết hợp khò ~60°C / xịt lạnh để xác định chip mặt trước hay mặt sau trước khi nhấc chip.");
+                diag.Recommendations.Add("• Dùng 'Dò nhiệt 2 mặt Geiger' kết hợp khò ~60°C / xịt lạnh để xác định chip mặt trước hay mặt sau trước khi nhấc chip.");
             }
             else if (faultyLanes >= 5)
             {
@@ -1428,8 +1489,11 @@ namespace RamTestPro
             {
                 diag.FaultClassification = "Lỗi đa lane (" + faultyLanes + " lane)";
                 diag.Details.Add(string.Format("• Phân loại: Lỗi xuất hiện ở {0} lane dữ liệu -> có thể nhiều chip hỏng hoặc lỗi đường địa chỉ/lệnh chung.", faultyLanes));
-                diag.Recommendations.Add("• Tháo từng thanh test riêng lẻ để loại trừ lỗi xen kẽ kênh.");
+                diag.Recommendations.Add("• Dùng 'Wizard Đảo khe / Tách thanh' test TỪNG THANH một để loại trừ lỗi xen kẽ kênh.");
             }
+
+            if (diag.XmpCheck != null && diag.XmpCheck.IsOverclocked)
+                diag.Details.Add("• " + diag.XmpCheck.Summary);
 
             if (stickCount > 1)
                 diag.Details.Add(string.Format("• Lưu ý đa kênh: Máy đang lắp {0} kênh/thanh RAM xen kẽ. Hãy test TỪNG THANH một để chốt chính xác thanh lỗi.", stickCount));
@@ -1438,6 +1502,7 @@ namespace RamTestPro
                 if (diag.LaneErrorCounts[lane] > 0)
                     diag.Details.Add(string.Format("  - Chip/Lane C{0} (bit {1}..{2}): {3} lỗi", lane + 1, lane * 8, lane * 8 + 7, diag.LaneErrorCounts[lane]));
 
+            diag.DecisionTreeSteps = FaultDecisionTreeBuilder.Build(diag, whea, sticks, loc, therm, diag.AddressLineCheck, diag.XmpCheck, bsod);
             return diag;
         }
 
@@ -1462,7 +1527,9 @@ namespace RamTestPro
             SpdDecodeResult spdDump = null,
             DimmLocateResult dimmLocate = null,
             ThermalAnalysis thermal = null,
-            List<ThermalSample> thermalSamples = null)
+            List<ThermalSample> thermalSamples = null,
+            BsodHistoryReport bsodReport = null,
+            string shareUrl = "")
         {
             string safeCase = string.IsNullOrWhiteSpace(caseId) ? "" : ("_" + System.Text.RegularExpressions.Regex.Replace(caseId.Trim(), @"[^a-zA-Z0-9_-]", ""));
             string fileName = string.Format("BaoCao_RAM{0}_{1:yyyyMMdd_HHmmss}.html", safeCase, DateTime.Now);
@@ -1488,6 +1555,12 @@ namespace RamTestPro
             sb.AppendLine("</style></head><body>");
 
             sb.AppendLine("<button class='btn' onclick='window.print()'>In / Lưu PDF</button>");
+            if (!string.IsNullOrEmpty(shareUrl))
+            {
+                string qrSvg = QrCodeGenerator.ToSvg(shareUrl, 90);
+                if (!string.IsNullOrEmpty(qrSvg))
+                    sb.AppendLine("<div style='float:right;margin-right:12px;text-align:center'>" + qrSvg + "<div style='font-size:10px;color:#94a3b8;margin-top:2px'>Quét QR xem Web</div></div>");
+            }
             sb.AppendLine(string.Format("<h1>Báo cáo chẩn đoán RAM toàn diện — RamTest Pro v{0}</h1>", Updater.CurrentVersion));
             sb.AppendLine(string.Format("<p>{0}Ngày xuất: <b>{1:dd/MM/yyyy HH:mm:ss}</b> • Máy: <b>{2}</b> • CPU: <b>{3}</b> ({4} luồng) • OS: <b>{5}</b></p>",
                 string.IsNullOrWhiteSpace(caseId) ? "" : ("Mã ca: <b>" + System.Net.WebUtility.HtmlEncode(caseId) + "</b> • "),
@@ -1560,6 +1633,17 @@ namespace RamTestPro
             }
             sb.AppendLine(string.Format("<p>Phân loại: <b>{0}</b> • Địa chỉ lỗi duy nhất: <b>{1}</b> • Trang vật lý PFN lỗi: <b>{2}</b></p>",
                 System.Net.WebUtility.HtmlEncode(diag.FaultClassification), diag.UniqueAddresses, diag.FaultyPhysicalPages.Count));
+            if (diag.AddressLineCheck != null && diag.AddressLineCheck.IsSuspect)
+                sb.AppendLine("<div style='background:#450a0a;border-left:4px solid #f87171;padding:10px 12px;border-radius:6px;margin:8px 0'><b>" + System.Net.WebUtility.HtmlEncode(diag.AddressLineCheck.Summary) + "</b></div>");
+            if (diag.XmpCheck != null && diag.XmpCheck.IsOverclocked)
+                sb.AppendLine("<div style='background:#451a03;border-left:4px solid #fbbf24;padding:10px 12px;border-radius:6px;margin:8px 0'>" + System.Net.WebUtility.HtmlEncode(diag.XmpCheck.Summary) + "</div>");
+            if (diag.DecisionTreeSteps != null && diag.DecisionTreeSteps.Count > 0)
+            {
+                sb.AppendLine("<div style='background:#0f172a;border:1px solid #38bdf8;border-radius:8px;padding:10px 14px;margin:10px 0'><b style='color:#38bdf8'>🧭 Cây quyết định xử lý từng bước (Decision Tree):</b><br>");
+                foreach (var st in diag.DecisionTreeSteps)
+                    sb.AppendLine("<div style='margin-top:4px'>" + System.Net.WebUtility.HtmlEncode(st) + "</div>");
+                sb.AppendLine("</div>");
+            }
             foreach (var d in diag.Details) sb.AppendLine("<p>" + System.Net.WebUtility.HtmlEncode(d) + "</p>");
             foreach (var r in diag.Recommendations) sb.AppendLine("<p class='warn'>" + System.Net.WebUtility.HtmlEncode(r) + "</p>");
             if (diag.FaultyPhysicalPages.Count > 0)
@@ -1758,8 +1842,8 @@ namespace RamTestPro
             else sb.AppendLine("<p>Không đọc được bảng SMBIOS Type 17.</p>");
             sb.AppendLine("</div>");
 
-            // 6. WHEA / ECC
-            sb.AppendLine("<div class='card'><h2>6. Nhật ký lỗi phần cứng Windows (WHEA-Logger / ECC)</h2>");
+            // 6. WHEA / ECC + BSOD Minidump
+            sb.AppendLine("<div class='card'><h2>6. Nhật ký lỗi phần cứng Windows (WHEA-Logger / ECC &amp; BSOD Minidump)</h2>");
             if (whea == null)
                 sb.AppendLine("<p>Chưa quét WHEA.</p>");
             else if (!string.IsNullOrEmpty(whea.ReadError))
@@ -1770,6 +1854,20 @@ namespace RamTestPro
             {
                 sb.AppendLine(string.Format("<p class='err'>Phát hiện {0} sự kiện WHEA ({1} đã tự sửa, {2} KHÔNG sửa được):</p>", whea.TotalEvents, whea.CorrectedEvents, whea.UncorrectedEvents));
                 sb.AppendLine("<pre>" + System.Net.WebUtility.HtmlEncode(string.Join("\n", whea.RecentMessages)) + "</pre>");
+            }
+            if (bsodReport != null)
+            {
+                sb.AppendLine("<h3>Lịch sử BSOD Minidump (30 ngày)</h3>");
+                sb.AppendLine("<p class='" + (bsodReport.RamRelatedCount > 0 ? "err" : "ok") + "'>" + System.Net.WebUtility.HtmlEncode(bsodReport.Summary) + "</p>");
+                if (bsodReport.Entries != null && bsodReport.Entries.Count > 0)
+                {
+                    sb.AppendLine("<table><tr><th>Thời gian</th><th>Mã BugCheck</th><th>Tên lỗi</th><th>Nghi RAM</th><th>Nguồn</th><th>Nhận định</th></tr>");
+                    foreach (var be in bsodReport.Entries)
+                        sb.AppendLine(string.Format("<tr><td>{0:dd/MM HH:mm}</td><td><code>{1}</code></td><td><b>{2}</b></td><td class='{3}'>{4}</td><td>{5}</td><td>{6}</td></tr>",
+                            be.Time, be.CodeHex, System.Net.WebUtility.HtmlEncode(be.Name), be.IsRamLikely ? "err" : "warn",
+                            be.IsRamLikely ? "Rất cao" : "Khác", System.Net.WebUtility.HtmlEncode(be.Source), System.Net.WebUtility.HtmlEncode(be.Hint)));
+                    sb.AppendLine("</table>");
+                }
             }
             sb.AppendLine("</div>");
 

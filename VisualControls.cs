@@ -364,7 +364,7 @@ namespace RamTestPro
                 g.DrawString(title, fTitle, bTitle, bounds.X + 4, bounds.Y);
             }
 
-            var pcbRect = new Rectangle(bounds.X, bounds.Y + 22, bounds.Width, Math.Max(70, bounds.Height - 24));
+            var pcbRect = new Rectangle(bounds.X, bounds.Y + 20, bounds.Width, Math.Max(70, bounds.Height - 22));
             using (var pcbPath = Theme.RoundedRect(pcbRect, 8))
             using (var pcbBrush = new LinearGradientBrush(pcbRect, Color.FromArgb(14, 48, 38), Color.FromArgb(10, 32, 26), 90f))
             using (var pcbPen = new Pen(Color.FromArgb(34, 120, 88), 1.6f))
@@ -382,7 +382,7 @@ namespace RamTestPro
                 {
                     if (Math.Abs(i - notchIndex) <= 1) continue;
                     int px = pcbRect.X + 10 + i * ((pcbRect.Width - 20) / pinCount);
-                    g.FillRectangle(goldBrush, px, pcbRect.Bottom - 10, 4, 9);
+                    g.FillRectangle(goldBrush, px, pcbRect.Bottom - 8, 4, 7);
                 }
             }
 
@@ -390,8 +390,8 @@ namespace RamTestPro
             int gap = isDdr5 ? 10 : 12;
             int extraCenterGap = isDdr5 ? 24 : 0;
             int chipW = (pcbRect.Width - marginX * 2 - gap * (chipCount - 1) - extraCenterGap) / chipCount;
-            int chipH = pcbRect.Height - 26;
-            int chipY = pcbRect.Y + 8;
+            int chipH = pcbRect.Height - 20;
+            int chipY = pcbRect.Y + 6;
 
             using (var fChip = new Font("Segoe UI", 9.5f, FontStyle.Bold))
             using (var fBits = new Font("Segoe UI", 7.5f))
@@ -423,10 +423,11 @@ namespace RamTestPro
                     using (var bTxt = new SolidBrush(Theme.TextPrimary))
                     using (var bSub = new SolidBrush(errs > 0 ? Color.FromArgb(254, 240, 138) : Theme.TextMuted))
                     {
-                        g.DrawString(name, fChip, bTxt, new RectangleF(cx, chipY + 3, chipW, 18), sf);
-                        g.DrawString(bitRange, fBits, bSub, new RectangleF(cx, chipY + 22, chipW, 15), sf);
+                        float h3 = chipH / 3f;
+                        g.DrawString(name, fChip, bTxt, new RectangleF(cx, chipY + 1, chipW, h3), sf);
+                        g.DrawString(bitRange, fBits, bSub, new RectangleF(cx, chipY + h3, chipW, h3), sf);
                         Brush stBrush = errs > 0 ? (suspect ? Brushes.Gold : Brushes.LightCoral) : (IsTesting ? Brushes.SkyBlue : Brushes.MediumAquamarine);
-                        g.DrawString(status, fBits, stBrush, new RectangleF(cx, chipY + chipH - 18, chipW, 15), sf);
+                        g.DrawString(status, fBits, stBrush, new RectangleF(cx, chipY + h3 * 2f - 1f, chipW, h3), sf);
                     }
                 }
             }
@@ -704,6 +705,192 @@ namespace RamTestPro
                 g.DrawString("0s", fAxis, bAxis, plot.Left, plot.Bottom + 4);
                 g.DrawString(string.Format("{0:0}s", maxSec / 2.0), fAxis, bAxis, plot.Left + plot.Width / 2 - 14, plot.Bottom + 4);
                 g.DrawString(string.Format("{0:0}s", maxSec), fAxis, bAxis, plot.Right - 28, plot.Bottom + 4);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Crisp GDI+ QR Code viewer for shared report URLs (/r/TP-XXXXXX).
+    /// </summary>
+    public class QrCodePanel : Control
+    {
+        private bool[,] _matrix;
+        private string _url = "";
+        private string _code = "";
+
+        public QrCodePanel()
+        {
+            DoubleBuffered = true;
+            BackColor = Theme.CardBg;
+            Cursor = Cursors.Hand;
+            Click += (s, e) =>
+            {
+                if (!string.IsNullOrEmpty(_url))
+                {
+                    try { Clipboard.SetText(_url); } catch { }
+                    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_url) { UseShellExecute = true }); } catch { }
+                }
+            };
+        }
+
+        public void SetUrl(string url, string code)
+        {
+            _url = url ?? "";
+            _code = code ?? "";
+            _matrix = string.IsNullOrEmpty(_url) ? null : QrCodeGenerator.EncodeText(_url);
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            int side = Math.Max(48, Math.Min(Width - 8, Height - 24));
+            int ox = (Width - side) / 2;
+            int oy = 4;
+
+            if (_matrix == null)
+            {
+                using (var pen = new Pen(Theme.CardBorder, 1.4f) { DashStyle = DashStyle.Dash })
+                using (var f = new Font("Segoe UI", 8f))
+                using (var br = new SolidBrush(Theme.TextMuted))
+                using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    var box = new Rectangle(ox, oy, side, side);
+                    g.DrawRectangle(pen, box);
+                    g.DrawString("QR Phiếu Web\n(Hiện sau khi\nGửi link)", f, br, box, sf);
+                }
+                return;
+            }
+
+            g.SmoothingMode = SmoothingMode.None;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            int n = _matrix.GetLength(0);
+            int quiet = 2;
+            int totalMods = n + quiet * 2;
+            int cell = Math.Max(1, side / totalMods);
+            int qrDraw = cell * totalMods;
+            int qx = (Width - qrDraw) / 2;
+            int qy = oy + Math.Max(0, (side - qrDraw) / 2);
+
+            using (var white = new SolidBrush(Color.White))
+            using (var black = new SolidBrush(Color.FromArgb(15, 23, 42)))
+            {
+                g.FillRectangle(white, qx, qy, qrDraw, qrDraw);
+                for (int r = 0; r < n; r++)
+                {
+                    for (int c = 0; c < n; c++)
+                    {
+                        if (_matrix[r, c])
+                            g.FillRectangle(black, qx + (c + quiet) * cell, qy + (r + quiet) * cell, cell, cell);
+                    }
+                }
+            }
+
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            using (var fc = new Font("Consolas", 8.5f, FontStyle.Bold))
+            using (var bc = new SolidBrush(Theme.AccentCyan))
+            using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Near })
+            {
+                string label = string.IsNullOrEmpty(_code) ? "Quét QR xem Web" : _code;
+                g.DrawString(label, fc, bc, new RectangleF(0, qy + qrDraw + 3, Width, 18), sf);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Horizontal sub-tab switcher bar inside each of the 5 technician workspaces.
+    /// </summary>
+    public class SubTabHost : Panel
+    {
+        private readonly FlowLayoutPanel _bar;
+        private readonly Panel _body;
+        private readonly List<Button> _tabs = new List<Button>();
+        private readonly List<Control> _views = new List<Control>();
+        private int _active = 0;
+
+        public event Action<int> ActiveChanged;
+
+        public SubTabHost()
+        {
+            Dock = DockStyle.Fill;
+            BackColor = Theme.BgDark;
+
+            _bar = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                Height = 42,
+                BackColor = Theme.SidebarBg,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = false,
+                Padding = new Padding(6, 5, 6, 5)
+            };
+            _bar.Paint += (s, e) =>
+            {
+                using (var pen = new Pen(Theme.CardBorder, 1f))
+                    e.Graphics.DrawLine(pen, 0, _bar.Height - 1, _bar.Width, _bar.Height - 1);
+            };
+
+            _body = new Panel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Theme.BgDark,
+                Padding = new Padding(0, 10, 0, 0)
+            };
+
+            Controls.Add(_body);
+            Controls.Add(_bar);
+        }
+
+        public void AddTab(string title, Control content)
+        {
+            int idx = _tabs.Count;
+            var btn = new Button
+            {
+                Text = title,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                MinimumSize = new Size(110, 30),
+                Padding = new Padding(12, 0, 12, 0),
+                Margin = new Padding(0, 0, 6, 0),
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 9.0f, FontStyle.Bold),
+                BackColor = Theme.SidebarBg,
+                ForeColor = Theme.TextMuted,
+                Cursor = Cursors.Hand
+            };
+            btn.FlatAppearance.BorderSize = 1;
+            btn.FlatAppearance.BorderColor = Theme.CardBorder;
+            btn.Click += (s, e) => SelectTab(idx);
+
+            content.Dock = DockStyle.Fill;
+            content.Visible = (idx == 0);
+            _bar.Controls.Add(btn);
+            _body.Controls.Add(content);
+            _tabs.Add(btn);
+            _views.Add(content);
+            if (idx == 0) UpdateTabStyles();
+        }
+
+        public void SelectTab(int index)
+        {
+            if (index < 0 || index >= _views.Count) return;
+            _active = index;
+            for (int i = 0; i < _views.Count; i++)
+                _views[i].Visible = (i == index);
+            UpdateTabStyles();
+            var h = ActiveChanged;
+            if (h != null) h(index);
+        }
+
+        private void UpdateTabStyles()
+        {
+            for (int i = 0; i < _tabs.Count; i++)
+            {
+                bool on = (i == _active);
+                _tabs[i].BackColor = on ? Color.FromArgb(26, 46, 86) : Color.FromArgb(18, 27, 46);
+                _tabs[i].ForeColor = on ? Theme.AccentCyan : Theme.TextMuted;
+                _tabs[i].FlatAppearance.BorderColor = on ? Theme.AccentBlue : Theme.CardBorder;
             }
         }
     }

@@ -113,8 +113,8 @@
     <div class="brand">
       <div class="logo">TP</div>
       <div class="brand-txt">
-        <b>RAMTEST PRO HUB</b>
-        <span>Mọi lần test · Sổ lỗi · SPD/FW Lab</span>
+        <b>RAMTEST PRO HUB v2.5</b>
+        <span>Phiếu QR · Decision Tree · BSOD · SPD/FW Lab</span>
       </div>
     </div>
     <div class="space"></div>
@@ -418,6 +418,18 @@ function render() {
     if (r.spd_warn > 0) {
       const sp2 = document.createElement('span'); sp2.className = 'tag WARN'; sp2.style.marginLeft = '4px'; sp2.textContent = '⚠ SPD';
       tdChip.appendChild(sp2);
+    }
+    if (r.addr_suspect) {
+      const sp3 = document.createElement('span'); sp3.className = 'tag FAIL'; sp3.style.marginLeft = '4px'; sp3.textContent = 'Đứt Đ/C';
+      tdChip.appendChild(sp3);
+    }
+    if (r.xmp_oc) {
+      const sp4 = document.createElement('span'); sp4.className = 'tag WARN'; sp4.style.marginLeft = '4px'; sp4.textContent = 'XMP';
+      tdChip.appendChild(sp4);
+    }
+    if (r.bsod_ram > 0) {
+      const sp5 = document.createElement('span'); sp5.className = 'tag FAIL'; sp5.style.marginLeft = '4px'; sp5.textContent = 'BSOD×' + r.bsod_ram;
+      tdChip.appendChild(sp5);
     }
     tr.appendChild(tdChip);
 

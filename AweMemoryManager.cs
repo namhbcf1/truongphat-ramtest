@@ -392,5 +392,101 @@ namespace RamTestPro
                 return "Cần chạy bằng quyền Administrator để đọc bcdedit ({badmemory}): " + ex.Message;
             }
         }
+
+        private static int RunBcdEdit(string arguments, out string combinedOutput)
+        {
+            combinedOutput = "";
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "bcdedit.exe",
+                    Arguments = arguments,
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true
+                };
+                using (var p = Process.Start(psi))
+                {
+                    string o = p.StandardOutput.ReadToEnd();
+                    string e = p.StandardError.ReadToEnd();
+                    p.WaitForExit(5000);
+                    combinedOutput = (o + "\r\n" + e).Trim();
+                    return p.ExitCode;
+                }
+            }
+            catch (Exception ex)
+            {
+                combinedOutput = ex.Message;
+                return -1;
+            }
+        }
+
+        public static bool ApplyBadMemoryListLive(IEnumerable<ulong> physicalPageAddresses, out string output)
+        {
+            if (HardwareInfo.DetectWinPe())
+            {
+                output = "Đang chạy trên USB WinPE (RAM-disk) — bcdedit lúc này chỉ tác động vào bộ nhớ tạm của USB, KHÔNG phải Windows trên ổ cứng! Hãy bấm 'Xuất CachLy_RAM_Hong.bat' lưu ra USB rồi chạy trong Windows thật.";
+                return false;
+            }
+            if (!HardwareInfo.IsAdministrator())
+            {
+                output = "Cần chạy RamTestPro.exe bằng quyền Administrator để ghi vào Windows BCD {badmemory}.";
+                return false;
+            }
+
+            var pages = new SortedSet<ulong>();
+            if (physicalPageAddresses != null)
+            {
+                foreach (ulong addr in physicalPageAddresses)
+                    pages.Add(addr & ~0xFFFUL);
+            }
+            if (pages.Count == 0)
+            {
+                output = "Chưa có trang vật lý PFN lỗi nào để khóa.";
+                return false;
+            }
+
+            var hexList = new List<string>();
+            foreach (ulong p in pages)
+            {
+                if (hexList.Count >= 512) break;
+                hexList.Add("0x" + (p >> 12).ToString("X"));
+            }
+
+            string out1, out2;
+            int rc1 = RunBcdEdit("/set {badmemory} badmemorylist " + string.Join(" ", hexList), out out1);
+            int rc2 = RunBcdEdit("/set {badmemory} badmemoryaccess no", out out2);
+            if (rc1 != 0 || rc2 != 0)
+            {
+                output = "Lệnh bcdedit thất bại:\r\n" + out1 + "\r\n" + out2;
+                return false;
+            }
+
+            output = string.Format("✓ Đã nạp thành công {0} trang PFN hỏng vào {{badmemory}} (badmemoryaccess = no).\r\nHãy KHỞI ĐỘNG LẠI Windows để nhân hệ điều hành né hoàn toàn các ô nhớ lỗi!\r\n\r\n{1}",
+                hexList.Count, QueryCurrentBadMemoryList());
+            return true;
+        }
+
+        public static bool ClearBadMemoryListLive(out string output)
+        {
+            if (HardwareInfo.DetectWinPe())
+            {
+                output = "Đang chạy trong WinPE RAM-disk — không có BCD Windows cài đặt để hoàn tác.";
+                return false;
+            }
+            if (!HardwareInfo.IsAdministrator())
+            {
+                output = "Cần chạy RamTestPro.exe bằng quyền Administrator để mở khóa Windows BCD {badmemory}.";
+                return false;
+            }
+
+            string out1, out2;
+            RunBcdEdit("/deletevalue {badmemory} badmemorylist", out out1);
+            RunBcdEdit("/set {badmemory} badmemoryaccess yes", out out2);
+            output = "✓ Đã xóa danh sách {badmemory} (badmemorylist cleared) và bật lại badmemoryaccess yes.\r\n\r\n" + QueryCurrentBadMemoryList();
+            return true;
+        }
     }
 }

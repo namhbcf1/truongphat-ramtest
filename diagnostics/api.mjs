@@ -93,7 +93,137 @@ function fmtDur(sec) {
   return [h, m, r].map(x => String(x).padStart(2, '0')).join(':');
 }
 
-function renderPublicReportPage(row, relatedRuns = []) {
+function makeQrSvg(text, pixelSize = 104) {
+  const bytes = new TextEncoder().encode(String(text || ''));
+  const dataCwsT = [0, 19, 34, 55, 80, 108];
+  const ecCwsT = [0, 7, 10, 15, 20, 26];
+  let ver = 0;
+  for (let v = 1; v <= 5; v++) {
+    if (bytes.length <= ((dataCwsT[v] * 8 - 12) >> 3)) { ver = v; break; }
+  }
+  if (!ver) return '';
+
+  const gfExp = new Uint8Array(512), gfLog = new Uint8Array(256);
+  let x = 1;
+  for (let i = 0; i < 255; i++) { gfExp[i] = x; gfLog[x] = i; x <<= 1; if (x & 0x100) x ^= 0x11d; }
+  for (let i = 255; i < 512; i++) gfExp[i] = gfExp[i - 255];
+  const gfMul = (a, b) => (a && b) ? gfExp[gfLog[a] + gfLog[b]] : 0;
+
+  const dataCws = dataCwsT[ver], ecCws = ecCwsT[ver], size = 17 + 4 * ver;
+  const gen = new Uint8Array(ecCws + 1); gen[0] = 1;
+  for (let i = 0; i < ecCws; i++) {
+    for (let j = i + 1; j >= 1; j--) gen[j] ^= gfMul(gen[j - 1], gfExp[i]);
+  }
+
+  const bits = [];
+  const pushB = (val, n) => { for (let i = n - 1; i >= 0; i--) bits.push((val >> i) & 1); };
+  pushB(4, 4); pushB(bytes.length, 8);
+  for (const b of bytes) pushB(b, 8);
+  pushB(0, Math.min(4, dataCws * 8 - bits.length));
+  while (bits.length & 7) bits.push(0);
+  const dataBytes = new Uint8Array(dataCws);
+  let cwIdx = 0;
+  for (let i = 0; i < bits.length; i += 8) {
+    let v = 0; for (let k = 0; k < 8; k++) v = (v << 1) | bits[i + k]; dataBytes[cwIdx++] = v;
+  }
+  let tog = false;
+  while (cwIdx < dataCws) { dataBytes[cwIdx++] = tog ? 0x11 : 0xec; tog = !tog; }
+
+  const rem = new Uint8Array(ecCws);
+  for (let i = 0; i < dataBytes.length; i++) {
+    const lead = dataBytes[i] ^ rem[0];
+    rem.copyWithin(0, 1); rem[ecCws - 1] = 0;
+    if (lead) for (let j = 0; j < ecCws; j++) rem[j] ^= gfMul(gen[j + 1], lead);
+  }
+  const stream = new Uint8Array(dataCws + ecCws);
+  stream.set(dataBytes, 0); stream.set(rem, dataCws);
+
+  const mod = Array.from({ length: size }, () => new Uint8Array(size));
+  const func = Array.from({ length: size }, () => new Uint8Array(size));
+  const placeFinder = (r0, c0) => {
+    for (let dr = -1; dr <= 7; dr++) for (let dc = -1; dc <= 7; dc++) {
+      const r = r0 + dr, c = c0 + dc;
+      if (r < 0 || c < 0 || r >= size || c >= size) continue;
+      func[r][c] = 1;
+      mod[r][c] = (dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6 && (dr === 0 || dr === 6 || dc === 0 || dc === 6 || (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4))) ? 1 : 0;
+    }
+  };
+  placeFinder(0, 0); placeFinder(0, size - 7); placeFinder(size - 7, 0);
+  if (ver >= 2) {
+    const cr = size - 7, cc = size - 7;
+    for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
+      func[cr + dr][cc + dc] = 1;
+      mod[cr + dr][cc + dc] = (Math.abs(dr) === 2 || Math.abs(dc) === 2 || (dr === 0 && dc === 0)) ? 1 : 0;
+    }
+  }
+  for (let i = 8; i < size - 8; i++) {
+    func[6][i] = 1; mod[6][i] = (i & 1) === 0 ? 1 : 0;
+    func[i][6] = 1; mod[i][6] = (i & 1) === 0 ? 1 : 0;
+  }
+  func[size - 8][8] = 1; mod[size - 8][8] = 1;
+  const drawFmt = (m, f, maskId) => {
+    const d = (1 << 3) | (maskId & 7);
+    let r = d << 10;
+    for (let i = 14; i >= 10; i--) if ((r >> i) & 1) r ^= (0x537 << (i - 10));
+    const fmt = ((d << 10) | r) ^ 0x5412;
+    for (let i = 0; i <= 5; i++) {
+      const bit = (fmt >> (14 - i)) & 1;
+      m[8][i] = bit; m[size - 1 - i][8] = bit; if (f) { f[8][i] = 1; f[size - 1 - i][8] = 1; }
+    }
+    const b8 = (fmt >> 8) & 1, b7 = (fmt >> 7) & 1, b6 = (fmt >> 6) & 1;
+    m[8][7] = b8; m[size - 7][8] = b8; m[8][8] = b7; m[8][size - 8] = b7; m[7][8] = b6; m[8][size - 7] = b6;
+    if (f) { f[8][7] = f[size - 7][8] = f[8][8] = f[8][size - 8] = f[7][8] = f[8][size - 7] = 1; }
+    for (let i = 0; i <= 5; i++) {
+      const bit = (fmt >> (5 - i)) & 1;
+      m[5 - i][8] = bit; m[8][size - 6 + i] = bit; if (f) { f[5 - i][8] = 1; f[8][size - 6 + i] = 1; }
+    }
+  };
+  drawFmt(mod, func, 0);
+
+  let bp = 0, up = true; const totB = stream.length * 8;
+  for (let cr = size - 1; cr >= 1; cr -= 2) {
+    if (cr === 6) cr = 5;
+    for (let s = 0; s < size; s++) {
+      const r = up ? (size - 1 - s) : s;
+      for (let dc = 0; dc < 2; dc++) {
+        const c = cr - dc;
+        if (!func[r][c]) {
+          mod[r][c] = bp < totB ? ((stream[bp >> 3] >> (7 - (bp & 7))) & 1) : 0;
+          bp++;
+        }
+      }
+    }
+    up = !up;
+  }
+
+  const maskFn = [
+    (r, c) => ((r + c) & 1) === 0, (r) => (r & 1) === 0, (_, c) => (c % 3) === 0, (r, c) => ((r + c) % 3) === 0,
+    (r, c) => (((r >> 1) + Math.floor(c / 3)) & 1) === 0, (r, c) => ((r * c) & 1) + ((r * c) % 3) === 0,
+    (r, c) => (((r * c) & 1) + ((r * c) % 3)) % 2 === 0, (r, c) => (((r + c) & 1) + ((r * c) % 3)) % 2 === 0
+  ];
+  let best = mod, bestPen = 1e9;
+  for (let mId = 0; mId < 8; mId++) {
+    const cand = mod.map((row, r) => row.map((v, c) => func[r][c] ? v : (v ^ (maskFn[mId](r, c) ? 1 : 0))));
+    drawFmt(cand, null, mId);
+    let pen = 0;
+    for (let r = 0; r < size; r++) {
+      let rc = 1, rr = 1;
+      for (let c = 1; c < size; c++) {
+        rc = cand[r][c] === cand[r][c - 1] ? rc + 1 : (pen += rc >= 5 ? 3 + rc - 5 : 0, 1);
+        rr = cand[c][r] === cand[c - 1][r] ? rr + 1 : (pen += rr >= 5 ? 3 + rr - 5 : 0, 1);
+      }
+      if (rc >= 5) pen += 3 + rc - 5; if (rr >= 5) pen += 3 + rr - 5;
+    }
+    if (pen < bestPen) { bestPen = pen; best = cand; }
+  }
+
+  const q = 3, full = size + q * 2;
+  let path = '';
+  for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) if (best[r][c]) path += `M${c + q},${r + q}h1v1h-1z`;
+  return `<svg width="${pixelSize}" height="${pixelSize}" viewBox="0 0 ${full} ${full}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><rect width="${full}" height="${full}" rx="2" fill="#fff"/><path fill="#0f172a" d="${path}"/></svg>`;
+}
+
+function renderPublicReportPage(row, relatedRuns = [], baseOrigin = 'https://ramtestpro-reports.bangachieu2.workers.dev') {
   let p = {};
   try { p = JSON.parse(row.payload_json || '{}'); } catch {}
   const lanes = Array.isArray(p.lane_errors) && p.lane_errors.length === 8 ? p.lane_errors : [0,0,0,0,0,0,0,0];
@@ -107,6 +237,11 @@ function renderPublicReportPage(row, relatedRuns = []) {
   const spdDump = p.spd_dump && typeof p.spd_dump === 'object' ? p.spd_dump : null;
   const dimmLoc = p.dimm_locate && typeof p.dimm_locate === 'object' ? p.dimm_locate : null;
   const therm = p.thermal && typeof p.thermal === 'object' ? p.thermal : null;
+  const treeSteps = Array.isArray(p.decision_tree) ? p.decision_tree : [];
+  const addrFault = p.addr_fault && typeof p.addr_fault === 'object' ? p.addr_fault : null;
+  const xmpCheck = p.xmp_check && typeof p.xmp_check === 'object' ? p.xmp_check : null;
+  const bsodInfo = p.bsod && typeof p.bsod === 'object' ? p.bsod : null;
+  const qrSvg = makeQrSvg(`${baseOrigin}/r/${row.share_code}`, 102);
   const wheaMsgs = Array.isArray(p.whea_messages) ? p.whea_messages : [];
   const bench = p.bench || {};
   const lat = Array.isArray(p.latency) ? p.latency : [];
@@ -250,6 +385,16 @@ function renderPublicReportPage(row, relatedRuns = []) {
       : `<p class="ok">✓ 0 sự kiện lỗi phần cứng WHEA/ECC được ghi nhận.</p>`
   }</div>`;
 
+  const bsodHtml = bsodInfo
+    ? `<div class="card"><h2>Lịch sử BSOD Minidump &amp; BugCheck (${bsodInfo.total || 0} sự cố / 30 ngày)</h2>
+      <p class="${bsodInfo.ram_likely > 0 ? 'err' : 'ok'}">${esc(bsodInfo.summary || '')}</p>
+      ${Array.isArray(bsodInfo.items) && bsodInfo.items.length
+        ? `<div class="tbl-wrap"><table><tr><th>Thời gian</th><th>Mã BugCheck</th><th>Tên lỗi</th><th>Nghi RAM</th><th>Nguồn</th><th>Nhận định</th></tr>${bsodInfo.items
+            .map(b => `<tr><td>${esc(b.time)}</td><td><code>${esc(b.code)}</code></td><td><b>${esc(b.name)}</b></td><td class="${b.ram ? 'err' : 'warn'}">${b.ram ? 'Rất cao' : 'Khác'}</td><td>${esc(b.src)}</td><td>${esc(b.hint)}</td></tr>`)
+            .join('')}</table></div>`
+        : ''}</div>`
+    : '';
+
   const patternsHtml = patterns.length
     ? `<table><tr><th>Vòng</th><th>Thuật toán</th><th>Thời gian</th><th>Số lỗi</th><th>Trạng thái</th></tr>${patterns
         .map(x => `<tr><td>#${esc(x.pass)}</td><td>${esc(x.name)}</td><td>${Number(x.sec || 0).toFixed(2)} s</td><td>${esc(x.err)}</td><td class="${x.err > 0 ? 'err' : 'ok'}">${x.err > 0 ? 'FAIL' : 'PASS'}</td></tr>`)
@@ -293,18 +438,20 @@ function renderPublicReportPage(row, relatedRuns = []) {
   pre{background:#0f172a;border:1px solid #243554;padding:12px;border-radius:9px;overflow:auto;color:#34d399;font-size:12px}
   a{color:#38bdf8;text-decoration:none;font-weight:600}code{color:#7dd3fc;background:rgba(15,23,42,.85);padding:1px 5px;border-radius:4px}
   .actions{display:flex;gap:8px;flex-wrap:wrap}.btn{background:linear-gradient(135deg,#0284c7,#38bdf8);color:#071120;border:none;padding:8px 14px;border-radius:9px;font-weight:700;cursor:pointer;font-size:13px}.btn.sec{background:#1e293b;border:1px solid #334155;color:#f1f5f9}
-  @media print{.actions{display:none}body{background:#fff;color:#000}.hero,.card,.kpi,pre{background:#fff;border-color:#ccc;color:#000;box-shadow:none}th{background:#f1f5f9;color:#000}}
+  @media print{.actions{display:none}body{background:#fff;color:#000}.hero,.card,.kpi,pre{background:#fff;border-color:#ccc;color:#000;box-shadow:none}th{background:#f1f5f9;color:#000}body.compact-slip .hide-slip{display:none!important}}
   </style></head><body><div class="wrap">
   <div class="hero">
-    <div>
+    <div style="flex:1;min-width:260px">
       <h1>Báo cáo chẩn đoán RAM · <code>${esc(row.share_code)}</code> <span class="pill ${row.total_errors === 0 ? 'ok' : 'err'}">${esc(statusTag)}</span></h1>
       <div class="muted">${row.case_id ? 'Mã ca: <b>' + esc(row.case_id) + '</b> · ' : ''}Máy: <b>${esc(row.model)}</b> · CPU: <b>${esc(row.cpu)}</b> · ${esc(row.os)} · ${dt} · v${esc(row.version)}</div>
+      <div class="actions" style="margin-top:10px">
+        <button class="btn sec" onclick="const b=new Blob([document.documentElement.outerHTML],{type:'text/html'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='BaoCao_RAM_${esc(row.share_code)}.html';a.click()">⬇ Tải HTML</button>
+        <button class="btn sec" onclick="navigator.clipboard&&navigator.clipboard.writeText(location.href);this.textContent='Đã copy!'">Copy Link</button>
+        <button class="btn sec" onclick="document.body.classList.add('compact-slip');window.print();setTimeout(()=>document.body.classList.remove('compact-slip'),500)">🏷️ In Phiếu QR (1 trang)</button>
+        <button class="btn" onclick="document.body.classList.remove('compact-slip');window.print()">In / Lưu PDF</button>
+      </div>
     </div>
-    <div class="actions">
-      <button class="btn sec" onclick="const b=new Blob([document.documentElement.outerHTML],{type:'text/html'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='BaoCao_RAM_${esc(row.share_code)}.html';a.click()">⬇ Tải HTML</button>
-      <button class="btn sec" onclick="navigator.clipboard&&navigator.clipboard.writeText(location.href);this.textContent='Đã copy!'">Copy Link</button>
-      <button class="btn" onclick="window.print()">In / Lưu PDF</button>
-    </div>
+    ${qrSvg ? `<div style="text-align:center;flex:0 0 auto">${qrSvg}<div style="font-size:11px;color:#7dd3fc;font-weight:700;margin-top:3px">${esc(row.share_code)}</div></div>` : ''}
   </div>
   <div class="grid">
     <div class="kpi" style="--accent:${scoreColor}"><small>Điểm sức khỏe RAM</small><b style="color:${scoreColor}">${row.health_score} / 100</b><small>${esc(p.mode || 'MAX 100%')}</small></div>
@@ -317,11 +464,15 @@ function renderPublicReportPage(row, relatedRuns = []) {
     <p class="${row.total_errors === 0 ? 'ok' : 'err'}">${esc(row.verdict)}</p>
     ${targetRamNote ? `<div style="background:#0f172a;border-left:4px solid #f87171;padding:10px 12px;border-radius:6px;margin:10px 0">${targetRamNote}</div>` : ''}
     <p>Phân loại: <b>${esc(row.classification)}</b>${p.on_battery ? ' · <span class="warn">⚠ Cảnh báo: Máy test khi đang dùng Pin</span>' : ''}</p>
+    ${addrFault && addrFault.suspect ? `<div style="background:#450a0a;border-left:4px solid #f87171;padding:10px 12px;border-radius:6px;margin:8px 0"><b>${esc(addrFault.summary)}</b></div>` : ''}
+    ${xmpCheck && xmpCheck.oc ? `<div style="background:#451a03;border-left:4px solid #fbbf24;padding:10px 12px;border-radius:6px;margin:8px 0">${esc(xmpCheck.summary)}</div>` : ''}
+    ${treeSteps.length ? `<div style="background:#0f172a;border:1px solid #38bdf8;border-radius:8px;padding:10px 14px;margin:10px 0"><b style="color:#38bdf8">🧭 Cây quyết định xử lý từng bước (Decision Tree):</b>${treeSteps.map(st => `<div style="margin-top:4px">${esc(st)}</div>`).join('')}</div>` : ''}
     ${details.map(d => `<p>${esc(d)}</p>`).join('')}
     ${recs.map(r => `<p class="warn">${esc(r)}</p>`).join('')}
   </div>
   ${dimmLocHtml}
   ${thermHtml}
+  ${bsodHtml}
   ${spdHtml}
   ${relatedHtml}
   <div class="card">
@@ -329,17 +480,15 @@ function renderPublicReportPage(row, relatedRuns = []) {
     <svg width="100%" viewBox="0 0 840 212" xmlns="http://www.w3.org/2000/svg">${svgChips}</svg>
     <svg width="100%" viewBox="0 0 840 120" xmlns="http://www.w3.org/2000/svg" style="margin-top:8px">${svgBits}</svg>
   </div>
-  <div class="card">
+  <div class="card hide-slip">
     <h2>3. Hiệu năng: Băng thông (GB/s) &amp; Độ trễ Pointer-Chasing (L1 → DRAM)</h2>
     <div class="tbl-wrap"><table><tr><th>Write (AVX2/MOVNTI)</th><th>Read (64-bit)</th><th>Copy</th><th>Lý thuyết SMBIOS</th></tr>
     <tr><td><b>${Number(bench.write || 0).toFixed(2)} GB/s</b></td><td><b>${Number(bench.read || 0).toFixed(2)} GB/s</b></td><td><b>${Number(bench.copy || 0).toFixed(2)} GB/s</b></td><td>~${Number(bench.theory || 0).toFixed(1)} GB/s</td></tr></table></div>
     ${svgLat ? `<svg width="100%" viewBox="0 0 840 165" xmlns="http://www.w3.org/2000/svg" style="margin-top:12px">${svgLat}</svg>` : ''}
   </div>
   <div class="card"><h2>4. Thông số thanh RAM (SMBIOS Type 17)</h2><div class="tbl-wrap">${sticksHtml}</div></div>
-  <div class="card"><h2>5. Chi tiết các bài test (${patterns.length} lượt)</h2><div class="tbl-wrap">${patternsHtml}</div></div>
-  ${wheaHtml}
-  ${errorsHtml}
-  ${badMemHtml}
+  <div class="card hide-slip"><h2>5. Chi tiết các bài test (${patterns.length} lượt)</h2><div class="tbl-wrap">${patternsHtml}</div></div>
+  <div class="hide-slip">${wheaHtml}${errorsHtml}${badMemHtml}</div>
   <p class="muted" style="text-align:center">RamTest Pro · TRUONGPHAT · <a href="/">← Quay lại Trung tâm Sổ lỗi &amp; Mọi lần test</a></p>
   </div></body></html>`;
 }
@@ -354,7 +503,7 @@ export async function handle(req, env, page) {
 
   if (req.method === 'GET' && path === '/v1/config') {
     return Response.json(
-      { latest_version: '2.4.3', notice: '', telemetry_enabled: true },
+      { latest_version: '2.5.0', notice: '', telemetry_enabled: true },
       { headers: HEADERS }
     );
   }
@@ -378,7 +527,7 @@ export async function handle(req, env, page) {
       related = r.results || [];
     }
 
-    return new Response(renderPublicReportPage(row, related), {
+    return new Response(renderPublicReportPage(row, related, url.origin), {
       headers: { ...HEADERS, 'Content-Type': 'text/html; charset=utf-8' },
     });
   }
@@ -426,7 +575,7 @@ export async function handle(req, env, page) {
       .bind(
         shareCode,
         String(body.case_id || '').slice(0, 64),
-        String(body.version || '2.4.3').slice(0, 24),
+        String(body.version || '2.5.0').slice(0, 24),
         String(body.model || 'Windows PC').slice(0, 64),
         String(body.cpu || '').slice(0, 80),
         String(body.os || '').slice(0, 64),
@@ -531,6 +680,9 @@ export async function handle(req, env, page) {
         total_errors: r.total_errors,
         whea_errors: r.whea_errors,
         bad_chips: badChips,
+        addr_suspect: Boolean(p.addr_fault && p.addr_fault.suspect),
+        xmp_oc: Boolean(p.xmp_check && p.xmp_check.oc),
+        bsod_ram: (p.bsod && p.bsod.ram_likely) ? Number(p.bsod.ram_likely) : 0,
         run_status: p.run_status || (r.total_errors > 0 ? 'FAIL' : (r.whea_errors > 0 ? 'WHEA' : 'PASS')),
         duration_sec: p.duration_sec || 0,
         avg_speed: p.avg_speed || 0,

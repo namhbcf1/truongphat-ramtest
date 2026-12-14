@@ -4,10 +4,15 @@
 [assembly: AssemblyDescription("RamTest Pro â€” Kiem tra & Chan doan RAM chuyen sau (Cache-Bypass MOVNTI/CLFLUSH, AWE, SMBIOS, WHEA, Latency)")]
 [assembly: AssemblyCompany("TRUONGPHAT")]
 [assembly: AssemblyProduct("RamTest Pro")]
-[assembly: AssemblyVersion("2.4.3.0")]
-[assembly: AssemblyFileVersion("2.4.3.0")]
-[assembly: AssemblyInformationalVersion("2.4.3")]
+[assembly: AssemblyVersion("2.5.0.0")]
+[assembly: AssemblyFileVersion("2.5.0.0")]
+[assembly: AssemblyInformationalVersion("2.5.0")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 TRUONGPHAT")]
+
+
+
+
+
 
 
 

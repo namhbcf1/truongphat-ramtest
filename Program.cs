@@ -172,18 +172,21 @@ namespace RamTestPro
             }, false).GetAwaiter().GetResult();
             Console.WriteLine("Share PASS Report: {0} | Code={1} | Url={2}", resPass.Success ? "PASS" : "FAIL", resPass.Code, resPass.Url);
 
-            // 2) Upload a simulated FAIL report (Chip C1 + Channel/Rank Locate + Heat Fault + SPD Dump)
+            // 2) Upload a simulated FAIL report (Chip C1 + Channel/Rank Locate + Heat Fault + SPD Dump + XMP + BSOD)
             engine.InjectDemoScenario(0);
-            var diagFail = engine.AnalyzeErrors(new WheaErrorSummary(), sticks.Count);
             var demoSpd = SpdAnalyzer.DecodeBytes(SpdAnalyzer.CreateSampleDdr4Spd(true), "Kingston_DDR4_3200_LoiCRC.bin");
             var demoLocate = AddressMapper.Locate(engine.Errors, sticks, machine.CpuName);
             var demoThermPts = ThermalMonitor.CreateDemoHeatFault();
             var demoTherm = ThermalMonitor.Analyze(demoThermPts, "Demo (LibreHardwareMonitor)");
+            var demoBsod = new BsodHistoryReport { ScannedDays = 30, MinidumpFilesFound = 1, RamRelatedCount = 1, Summary = "⚠ Ghi nhận 1 lần BSOD 0x0000001A (MEMORY_MANAGEMENT) nghi RAM trong 30 ngày." };
+            var ent0 = MinidumpAnalyzer.ParseRawDumpHeaderBytes(MinidumpAnalyzer.CreateSyntheticKernelDump64(0x1A, 0x41792UL), "Mini_Demo_0x1A.dmp", DateTime.Now.AddHours(-2));
+            if (ent0 != null) demoBsod.Entries.Add(ent0);
+            var diagFail = engine.AnalyzeErrors(new WheaErrorSummary(), sticks, demoSpd, demoLocate, demoTherm, demoBsod);
             var resFail = DiagnosticsReporter.UploadFullReportAsync(new FullReportContext
             {
                 CaseId = "TP-DEMO-FAIL-C1",
                 RunStatus = "FAIL",
-                ModeName = "∞ Không giới hạn · 22 bài (C1 + Kênh + Nhiệt + SPD)",
+                ModeName = "∞ Không giới hạn · 22 bài (C1 + Kênh + Nhiệt + SPD + BSOD)",
                 Machine = machine,
                 Memory = memAfter,
                 Sticks = sticks,
@@ -202,7 +205,8 @@ namespace RamTestPro
                 SpdDump = demoSpd,
                 DimmLocate = demoLocate,
                 ThermalSummary = demoTherm,
-                ThermalSamples = demoThermPts
+                ThermalSamples = demoThermPts,
+                BsodReport = demoBsod
             }, false).GetAwaiter().GetResult();
             Console.WriteLine("Share FAIL Report: {0} | Code={1} | Url={2}", resFail.Success ? "PASS" : "FAIL", resFail.Code, resFail.Url);
 
@@ -314,12 +318,50 @@ namespace RamTestPro
             finally { try { if (System.IO.Directory.Exists(tmpPe)) System.IO.Directory.Delete(tmpPe, true); } catch { } }
             Console.WriteLine("AddressMapper={0} | Thermal={1} | WinPeKit={2}", mapOk ? "PASS" : "FAIL", thOk ? "PASS" : "FAIL", peOk ? "PASS" : "FAIL");
 
+            // Verify v2.5.0: Address-Line Detector, XMP Detector, Minidump Parser, Stick Wizard, QR Code & ColdToHotSoak
+            var synthAddr = AddressLineFaultDetector.CreateSyntheticAddressLineErrors(0x214A00000UL);
+            var addrRes = AddressLineFaultDetector.Analyze(synthAddr);
+            bool addrOk = addrRes.Applicable && addrRes.IsSuspect && addrRes.SuspectBit == 17;
+
+            var xmpSticks = new System.Collections.Generic.List<RamStickInfo> {
+                new RamStickInfo { DeviceLocator = "A2", MemoryType = "DDR5", SpeedMHz = 6400 },
+                new RamStickInfo { DeviceLocator = "B2", MemoryType = "DDR5", SpeedMHz = 6400 }
+            };
+            var xmpFakeDiag = new FaultDiagnosis { TotalErrors = 8, LaneErrorCounts = new long[] { 2, 2, 0, 2, 0, 2, 0, 0 } };
+            var xmpRes = XmpOverclockDetector.Analyze(xmpSticks, null, xmpFakeDiag);
+            bool xmpOk = xmpRes.IsOverclocked && xmpRes.LikelyOcInstability;
+
+            byte[] synthDump = MinidumpAnalyzer.CreateSyntheticKernelDump64(0x1A, 0x41792UL);
+            var bsodEnt = MinidumpAnalyzer.ParseRawDumpHeaderBytes(synthDump, "Mini_Test.dmp", DateTime.Now);
+            var bsodLive = MinidumpAnalyzer.ScanSystem(30);
+            bool dumpOk = bsodEnt != null && bsodEnt.BugCheckCode == 0x1A && bsodEnt.IsRamLikely && bsodEnt.Name == "MEMORY_MANAGEMENT" && bsodLive != null;
+
+            var wiz = new StickIsolationWizard { Mode = 0 };
+            wiz.RunA = new WizardRunSnapshot { Recorded = true, TotalErrors = 5, DominantChannel = 0, LanesSummary = "C1" };
+            wiz.RunB = new WizardRunSnapshot { Recorded = true, TotalErrors = 5, DominantChannel = 1, LanesSummary = "C1" };
+            string wizStick = wiz.Evaluate();
+            wiz.RunB = new WizardRunSnapshot { Recorded = true, TotalErrors = 5, DominantChannel = 0, LanesSummary = "C1" };
+            string wizSlot = wiz.Evaluate();
+            bool wizOk = wizStick.Contains("THANH RAM") && wizSlot.Contains("KHE CẮM");
+
+            bool[,] qrMat = QrCodeGenerator.EncodeText("https://ramtestpro-reports.bangachieu2.workers.dev/r/TP-8K4M2P");
+            string qrSvg = QrCodeGenerator.ToSvg("https://ramtestpro-reports.bangachieu2.workers.dev/r/TP-8K4M2P", 104);
+            bool qrOk = qrMat != null && qrMat.GetLength(0) >= 29
+                && qrMat[0, 0] && qrMat[0, 6] && qrMat[6, 0] && !qrMat[1, 1] && qrMat[3, 3]
+                && qrSvg.Contains("<svg") && qrSvg.Contains("<path");
+            bool coldOk = engine.GetPatternsForMode(TestMode.ColdToHotSoak).Count >= 22;
+            Console.WriteLine("v2.5.0 Self-Test: AddrLine={0} | XMP={1} | Minidump={2} | Wizard={3} | QR={4} | ColdToHot={5}",
+                addrOk ? "PASS" : "FAIL", xmpOk ? "PASS" : "FAIL", dumpOk ? "PASS" : "FAIL",
+                wizOk ? "PASS" : "FAIL", qrOk ? "PASS" : "FAIL", coldOk ? "PASS" : "FAIL");
+
             string report = RamTestEngine.ExportHtmlReport(
                 AppDomain.CurrentDomain.BaseDirectory, machine, mem, sticks, diag, whea,
                 engine.Errors, engine.PatternResults, bench, latPts,
-                64, DateTime.Now - start, engine.LastAverageSpeedMBps, engine.LastRunUsedAwe, "", 0, null, goodDec, locTest, thAn, thPts);
+                64, DateTime.Now - start, engine.LastAverageSpeedMBps, engine.LastRunUsedAwe, "", 0, null, goodDec, locTest, thAn, thPts,
+                bsodLive, "https://ramtestpro-reports.bangachieu2.workers.dev/r/TP-SMOKE1");
             Console.WriteLine("FULL HTML Report ({0} tests): {1}", engine.PatternResults.Count, report);
-            return ok && nativeOk && spdOk && mapOk && thOk && peOk && diag.TotalErrors == 0 && engine.PatternResults.Count == 22 && latPts.Count >= 6 ? 0 : 1;
+            return ok && nativeOk && spdOk && mapOk && thOk && peOk && addrOk && xmpOk && dumpOk && wizOk && qrOk && coldOk
+                && diag.TotalErrors == 0 && engine.PatternResults.Count == 22 && latPts.Count >= 6 ? 0 : 1;
         }
     }
 }

@@ -1,5 +1,6 @@
 param(
-    [string]$Version = ""
+    [string]$Version = "",
+    [switch]$WriteChecksums
 )
 $ErrorActionPreference = "Stop"
 $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
@@ -10,21 +11,21 @@ if (-not (Test-Path $csc)) {
 if ($Version) {
     $clean = $Version.TrimStart('v', 'V')
     Write-Host "Dong bo phien ban: $clean" -ForegroundColor Cyan
-    (Get-Content "AssemblyInfo.cs" -Raw) `
+    (Get-Content "src\AssemblyInfo.cs" -Raw) `
         -replace 'AssemblyVersion\("[^"]+"\)', "AssemblyVersion(`"$clean.0`")" `
         -replace 'AssemblyFileVersion\("[^"]+"\)', "AssemblyFileVersion(`"$clean.0`")" `
         -replace 'AssemblyInformationalVersion\("[^"]+"\)', "AssemblyInformationalVersion(`"$clean`")" |
-        Set-Content "AssemblyInfo.cs" -Encoding UTF8
-    (Get-Content "DiagnosticsReporter.cs" -Raw) `
+        Set-Content "src\AssemblyInfo.cs" -Encoding UTF8
+    (Get-Content "src\DiagnosticsReporter.cs" -Raw) `
         -replace 'AppVersion = "[^"]+"', "AppVersion = `"$clean`"" |
-        Set-Content "DiagnosticsReporter.cs" -Encoding UTF8
-    (Get-Content "app.manifest" -Raw) `
+        Set-Content "src\DiagnosticsReporter.cs" -Encoding UTF8
+    (Get-Content "src\app.manifest" -Raw) `
         -replace 'assemblyIdentity version="[^"]+"', "assemblyIdentity version=`"$clean.0`"" |
-        Set-Content "app.manifest" -Encoding UTF8
+        Set-Content "src\app.manifest" -Encoding UTF8
 }
 
-$iconArg = if (Test-Path "app.ico") { "/win32icon:app.ico" } else { "" }
-$manifestArg = if (Test-Path "app.manifest") { "/win32manifest:app.manifest" } else { "" }
+$iconArg = if (Test-Path "src\app.ico") { "/win32icon:src\app.ico" } else { "" }
+$manifestArg = if (Test-Path "src\app.manifest") { "/win32manifest:src\app.manifest" } else { "" }
 
 & $csc /nologo /platform:x64 /unsafe /optimize+ /debug- /target:winexe $iconArg $manifestArg `
     /out:"RamTestPro.exe" `
@@ -35,11 +36,14 @@ $manifestArg = if (Test-Path "app.manifest") { "/win32manifest:app.manifest" } e
     /r:System.IO.Compression.FileSystem.dll `
     /r:System.Management.dll `
     /r:System.Windows.Forms.dll `
-    AssemblyInfo.cs Program.cs HardwareInfo.cs SpdAnalyzer.cs DonorSpdGenerator.cs SpdHardwareBridge.cs AddressMapper.cs ThermalMonitor.cs WinPeBuilder.cs AdvancedDiagnostics.cs GpuSharedRamStressor.cs NativeMemoryOps.cs AweMemoryManager.cs FlightRecorder.cs DiagnosticsReporter.cs Updater.cs RamTestEngine.cs VisualControls.cs MainForm.cs
+    src\AssemblyInfo.cs src\Program.cs src\HardwareInfo.cs src\SpdAnalyzer.cs src\DonorSpdGenerator.cs src\SpdHardwareBridge.cs src\AddressMapper.cs src\ThermalMonitor.cs src\WinPeBuilder.cs src\AdvancedDiagnostics.cs src\GpuSharedRamStressor.cs src\NativeMemoryOps.cs src\AweMemoryManager.cs src\FlightRecorder.cs src\DiagnosticsReporter.cs src\Updater.cs src\RamTestEngine.cs src\VisualControls.cs src\MainForm.cs
 
 if ($LASTEXITCODE -ne 0) { throw "Build failed with exit code $LASTEXITCODE" }
 
 $vi = (Get-Item "RamTestPro.exe").VersionInfo
-$hash = (Get-FileHash "RamTestPro.exe" -Algorithm SHA256).Hash
 Write-Host "Build thanh cong: RamTestPro.exe | Version=$($vi.FileVersion) | Company=$($vi.CompanyName) | Size=$([math]::Round((Get-Item 'RamTestPro.exe').Length/1KB,1)) KB" -ForegroundColor Green
-"$hash  RamTestPro.exe" | Set-Content "SHA256SUMS.txt" -Encoding ASCII
+
+if ($WriteChecksums -or $env:GITHUB_ACTIONS -eq "true") {
+    $hash = (Get-FileHash "RamTestPro.exe" -Algorithm SHA256).Hash
+    "$hash  RamTestPro.exe" | Set-Content "SHA256SUMS.txt" -Encoding ASCII
+}

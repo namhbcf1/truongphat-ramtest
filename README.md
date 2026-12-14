@@ -1,27 +1,33 @@
 # RamTest Pro (TRUONGPHAT)
 
-Công cụ kiểm tra & chẩn đoán RAM chuyên sâu cho Windows 10/11 64-bit — **1 file `.exe` độc lập (~120 KB), 100% Portable**.
+Công cụ kiểm tra, chẩn đoán & cứu hộ RAM chuyên sâu cho Windows 10/11 64-bit & WinPE — **1 file `.exe` độc lập (~493 KB), 100% Portable**.
 
 ## Tải về
-Tải file `RamTestPro.exe` mới nhất tại mục **[Releases](https://github.com/namhbcf1/truongphat-ramtest/releases/latest)**.
+- File thực thi & ISO Boot WinPE mới nhất: **[GitHub Releases](https://github.com/namhbcf1/truongphat-ramtest/releases/latest)** (`RamTestPro.exe`, `RamTestPro_WinPE.iso`).
+- Web Hub xem báo cáo trực tuyến, tra cứu Serial bảo hành & giải mã chip No-POST: **[ramtestpro-reports.bangachieu2.workers.dev](https://ramtestpro-reports.bangachieu2.workers.dev/)**.
 
-## Tính năng chính
-- **Lõi x64 Native Cache-Bypass (`AVX2 VMOVNTDQ` 256-bit + `MOVNTI` + `CLFLUSH` + `MFENCE`)**: ghi/đọc thẳng chip DRAM bỏ qua CPU Cache.
-- **22 thuật toán chuẩn bán dẫn & ép xung**: `Own Address`, `March C- (10N)`, `March SS (22N • RDF/DRDF)`, `March LR (14N • Linked)`, `March RAW (26N)`, `GALPAT Window`, `Solid Bits`, `Checkerboard`, `Walking 1/0`, `Moving Inversions`, `Random 64-bit`, `Block Move`, `Modulo-20`, `Row-Miss / Bank Thrashing (8KB/16KB)`, `Many-Sided Rowhammer (8-Row TRR Bypass)`, `SSO / SSN (Vdroop)`, `PRBS31 Victim-Aggressor (Crosstalk/ISI)`, `AVX2 VMOVNTDQ Saturation`, `Atomic Contention & False Sharing`, `Mirror Move & Random Stride (TM5)`, `FFT / VT3 Butterfly (y-cruncher)`, `Thermal-Loaded Bit Fade`.
-- **AWE Physical RAM (`AllocateUserPhysicalPages`)**: tự động yêu cầu quyền Administrator & cấp `SeLockMemoryPrivilege` để lấy địa chỉ vật lý (PFN thật).
-- **Sơ đồ thanh RAM 2 mặt (`Rank 0 + Rank 1`) & Ma trận 64-bit LED**: hỗ trợ x8 1/2 mặt, x16/LPDDR và DDR5 Kênh con A/B.
-- **Dò mặt lỗi (`CLFLUSH Thermal Probe` + Âm thanh Geiger)**: đo lỗi/giây theo thời gian thực để kết hợp khò/xịt lạnh tìm đúng chip hỏng.
-- **Đo băng thông (`Write / Read / Copy GB/s`) & Độ trễ `Pointer Chasing` (`L1 → L2 → L3 → DRAM`)**.
-- **Cứu RAM hàn Onboard**: xuất script `bcdedit {badmemory}` cách ly các trang PFN hỏng.
-- **Báo cáo HTML / PDF đầy đủ** nhúng sẵn 3 biểu đồ SVG, bảng 12 bài test, SMBIOS Type 17 và WHEA/ECC.
-- **Tự cập nhật qua GitHub Releases** và **tự động gửi báo cáo lỗi** về Cloudflare Worker riêng ([ramtestpro-reports.bangachieu2.workers.dev](https://ramtestpro-reports.bangachieu2.workers.dev/)).
+## Cấu trúc thư mục
+- `RamTestPro.exe` — Ứng dụng chính (Portable 1 file).
+- `RamTestPro_WinPE.iso` — File ISO Boot Dual-Boot (`WinPE 97–99% RAM` + `{memdiag}` UEFI/BIOS).
+- `src/` — Toàn bộ mã nguồn C# (.NET Framework x64), biểu tượng (`app.ico`) & manifest (`app.manifest`).
+- `diagnostics/` — Mã nguồn Cloudflare Worker, D1 schema & giao diện Web Hub.
+- `build.ps1` — Script tự biên dịch `RamTestPro.exe` không cần Visual Studio.
+
+## Tính năng chính (`v2.7.0`)
+- **Lõi x64 Native Cache-Bypass (`AVX2 VMOVNTDQ` + `MOVNTI` + `CLFLUSH` + `MFENCE`) + 23 thuật toán bán dẫn & ép xung**: `Own Address`, `March C-/SS/LR/RAW`, `GALPAT`, `Solid/Checkerboard`, `Walking`, `Moving Inv`, `Random`, `Block Move`, `Modulo-20`, `Row-Miss / Bank Thrashing`, `Many-Sided Rowhammer`, `SSO/SSN`, `PRBS31`, `AVX2 Saturation`, `Atomic Contention`, `TM5 Mirror/Stride`, `FFT/VT3`, `iGPU Shared-VRAM & Write-Combine DMA`, `Thermal-Loaded Bit Fade`.
+- **AWE Physical RAM (`AllocateUserPhysicalPages`) + Ánh xạ 7 dòng IMC CPU (`Intel Core 8–Ultra / AMD Zen 2–5`) + Đo Bank Conflict bằng `RDTSC`**: định vị đúng **Kênh / Rank / Chip C1–C8** & phát hiện lỗi đứt đường địa chỉ (`A0..A31`).
+- **Hộp đen chống mất dấu khi BSOD / treo cứng (`FileOptions.WriteThrough`)**: tự động khôi phục địa chỉ lỗi sau khi sập nguồn giữa chừng.
+- **Theo dõi Nhiệt độ & `VDIMM` trực tiếp**: đọc Shared Memory `HWiNFO64`, 1 chạm nạp `LibreHardwareMonitorLib.dll`, đọc SMBIOS Type 17 & phân loại lỗi do nóng vs chết chip.
+- **Trạm Cứu Hộ RAM Không Lên Hình (No-POST) & SPD/FW Lab**: đọc/nạp trực tiếp qua `CH341A`, `SPD-Reader-Writer` (`Arduino COM` / `Mainboard SMBus`), giải mã chữ lưng chip IC (`Samsung / Hynix / Micron / Nanya / CXMT`), tổng hợp Donor Firmware chuẩn CRC-16 JEDEC (`DDR3/DDR4/DDR5`) và bảng đo VOM cứu nguồn.
+- **Tạo USB / ISO Boot WinPE Dual-Boot (`{memdiag}` + `Memtest86+ UEFI`) & Khóa PFN Onboard 1 chạm**.
+- **Báo cáo HTML / PDF đầy đủ + Cloudflare D1 Web Hub**: tự gửi báo cáo kèm QR code, tra cứu lịch sử Serial bảo hành và cập nhật trạng thái sửa inline.
 
 ## Tự biên dịch từ mã nguồn (Windows 10/11)
 ```powershell
 .\build.ps1
 ```
-Phát hành phiên bản mới (CI tự build, kiểm thử 12 thuật toán và tạo GitHub Release):
+Phát hành phiên bản mới (GitHub Actions tự build, kiểm thử 23 thuật toán, dựng `RamTestPro_WinPE.iso` và tạo GitHub Release):
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v2.7.0
+git push origin main --tags
 ```

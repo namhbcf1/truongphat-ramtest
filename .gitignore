@@ -7,3 +7,6 @@ RamTestPro.exe
 *.iso
 *.downloading
 RamTestPro_WinPE_Kit/
+.wrangler/
+tools/
+spd_backups/

@@ -248,32 +248,51 @@ namespace RamTestPro
         }
 
         /// <summary>
-        /// Builds the field-hardened PowerShell script that flashes a WinPE ISO to a USB disk.
-        /// Solves all 12 real-world Windows USB failure modes:
-        /// 1. StorageWMI 41001 ("The disk has already been initialized") -> uses DiskPart clean + convert mbr instead of Clear-Disk+Initialize-Disk.
-        /// 2. ReadOnly / Offline / Ventoy / Linux Hybrid DD-mode USBs -> attributes disk clear readonly + online disk + clean with 3x retry.
-        /// 3. >32 GB USB FAT32 limit -> 4096 MB FAT32 Active Boot + remaining NTFS Data (gracefully falls back to P1 if OS hides P2).
-        /// 4. Stale ISO mount from aborted runs -> pre-dismounts ISO and waits up to 8s for mount DriveLetter.
-        /// 5. ISO ReadOnly file flags -> uses Robocopy /E /A-:R (3x faster, strips ReadOnly, checks exit code &lt; 8).
-        /// 6. Legacy BIOS + UEFI Secure Boot -> runs bootsect.exe from ISO (\boot\bootsect.exe), ADK, or PATH if present.
-        /// 7. Dirty USB cache on unplug -> flushes via Write-VolumeCache on all created partitions.
+        /// Builds the battle-tested 2-stage DiskPart + Robocopy PowerShell script to flash a WinPE ISO to USB.
+        /// Eliminates every known Win10/11 pitfall:
+        /// - Zero PowerShell array-comma precedence traps (uses explicit here-strings written as pure ASCII CRLF).
+        /// - 2-stage DiskPart with 2s VDS settle after 'clean' (prevents Win10/11 "device does not exist" bug).
+        /// - Conditional 'convert mbr' only when PartitionStyle != 'MBR' (prevents both StorageWMI 41001 & "not convertible").
+        /// - Strict BusType=USB + non-system + non-C: + >=1.5GB guard (allowVirtualForTest=true ONLY for automated VHD self-tests).
+        /// - Pre-dismount stale ISO + 8s mount retry + Robocopy /E /A-:R + bootsect.exe + Write-VolumeCache.
         /// </summary>
-        public static string BuildUsbFlashPsScript(string isoPath, int diskNumber, bool dualPart)
+        public static string BuildUsbFlashPsScript(string isoPath, int diskNumber, bool dualPart, bool allowVirtualForTest = false, string currentExePath = "")
         {
             string safeIso = (isoPath ?? "").Replace("'", "''");
+            string safeExe = (currentExePath ?? "").Replace("'", "''");
             var sb = new StringBuilder();
             sb.AppendLine("$ErrorActionPreference = 'Stop'");
             sb.AppendLine("$diskNum = " + diskNumber);
             sb.AppendLine("$isoPath = '" + safeIso + "'");
+            sb.AppendLine("$curExe = '" + safeExe + "'");
             sb.AppendLine("$dualPart = " + (dualPart ? "$true" : "$false"));
+            sb.AppendLine("$allowVirt = " + (allowVirtualForTest ? "$true" : "$false"));
+            sb.AppendLine();
+            sb.AppendLine("function Invoke-DiskPartScript([string]$scriptBody, [string]$stepLabel) {");
+            sb.AppendLine("  $dpFile = Join-Path $env:TEMP ('rtp_dp_' + [guid]::NewGuid().ToString('N').Substring(0,8) + '.txt')");
+            sb.AppendLine("  [System.IO.File]::WriteAllText($dpFile, ($scriptBody -replace \"`r?`n\", \"`r`n\"), [System.Text.Encoding]::ASCII)");
+            sb.AppendLine("  try {");
+            sb.AppendLine("    $lastOut = ''");
+            sb.AppendLine("    for ($try = 1; $try -le 3; $try++) {");
+            sb.AppendLine("      $lastOut = (& diskpart.exe /s $dpFile 2>&1 | Out-String)");
+            sb.AppendLine("      if ($LASTEXITCODE -eq 0) { return $lastOut }");
+            sb.AppendLine("      if ($lastOut -match 'write protected|read-only') { throw 'USB dang bat khoa chong ghi (Write-Protected) hoac chip NAND da hong Read-Only vinh vien!' }");
+            sb.AppendLine("      Write-Output ('STEP: Thu lai ' + $stepLabel + ' lan ' + $try + '/3 (cho Windows nha khoa o)...')");
+            sb.AppendLine("      Start-Sleep -Milliseconds 2000");
+            sb.AppendLine("    }");
+            sb.AppendLine("    throw ($stepLabel + ' that bai: ' + $lastOut.Trim())");
+            sb.AppendLine("  } finally { Remove-Item $dpFile -Force -ErrorAction SilentlyContinue }");
+            sb.AppendLine("}");
             sb.AppendLine();
             sb.AppendLine("# 1. Strict 2-layer safety lock (NEVER touch C:, system, boot, or non-USB disks)");
             sb.AppendLine("$d = Get-Disk -Number $diskNum -ErrorAction Stop");
-            sb.AppendLine("if ($d.BusType -ne 'USB' -or $d.IsSystem -or $d.IsBoot) { throw 'CHAN AN TOAN: Disk da chon KHONG phai USB gan ngoai hoac la o he thong Windows!' }");
+            sb.AppendLine("$busOk = ($d.BusType -eq 'USB') -or ($allowVirt -and $d.BusType -eq 'File Backed Virtual')");
+            sb.AppendLine("if (-not $busOk -or $d.IsSystem -or $d.IsBoot) { throw ('CHAN AN TOAN: Disk ' + $diskNum + ' (' + $d.BusType + ') KHONG phai USB gan ngoai hoac la o he thong Windows!') }");
             sb.AppendLine("if ($d.Size -lt 1610612736) { throw 'USB qua nho (< 1.5 GB) — can USB toi thieu 2 GB (khuyen dung >= 8 GB).' }");
-            sb.AppendLine("$existingParts = Get-Partition -DiskNumber $diskNum -ErrorAction SilentlyContinue");
-            sb.AppendLine("foreach ($ep in $existingParts) { if ($ep.DriveLetter -and ([string]$ep.DriveLetter).ToUpper() -eq 'C') { throw 'CHAN AN TOAN: Phat hien o C: tren disk nay!' } }");
-            sb.AppendLine("if ($d.IsReadOnly) { try { Set-Disk -Number $diskNum -IsReadOnly $false -ErrorAction Stop } catch { throw 'USB dang bat khoa chong ghi (Write-Protected) hoac chip nho NAND da loi chuyen sang Read-Only vinh vien!' } }");
+            sb.AppendLine("foreach ($ep in @(Get-Partition -DiskNumber $diskNum -ErrorAction SilentlyContinue)) {");
+            sb.AppendLine("  if ($ep.DriveLetter -and ([string]$ep.DriveLetter).ToUpper() -eq 'C') { throw 'CHAN AN TOAN: Phat hien o C: tren disk nay!' }");
+            sb.AppendLine("}");
+            sb.AppendLine("if ($d.IsReadOnly) { try { Set-Disk -Number $diskNum -IsReadOnly $false -ErrorAction Stop } catch { throw 'USB dang bat khoa chong ghi (Write-Protected) hoac chip nho NAND da loi Read-Only vinh vien!' } }");
             sb.AppendLine("if ($d.IsOffline) { Set-Disk -Number $diskNum -IsOffline $false -ErrorAction SilentlyContinue }");
             sb.AppendLine();
             sb.AppendLine("# 2. Pre-dismount stale ISO handle & mount cleanly with retry");
@@ -288,56 +307,83 @@ namespace RamTestPro
             sb.AppendLine("    $v = (Get-DiskImage -ImagePath $isoPath | Get-Volume | Where-Object { $_.DriveLetter } | Select-Object -First 1)");
             sb.AppendLine("    if ($v) { $src = ([string]$v.DriveLetter) + ':'; break }");
             sb.AppendLine("  }");
-            sb.AppendLine("  if (-not $src) { throw 'Khong gan duoc ky tu o dia cho file ISO (thu restart dich vu Virtual Disk / VDS).' }");
+            sb.AppendLine("  if (-not $src) { throw 'Khong gan duoc ky tu o dia cho file ISO (kiem tra dich vu Virtual Disk / VDS).' }");
             sb.AppendLine("  if (-not (Test-Path ($src + '\\sources\\boot.wim'))) { throw 'File ISO khong chua sources\\boot.wim (khong phai WinPE ISO)!' }");
             sb.AppendLine();
-            sb.AppendLine("  # 3. Clean & Partition via DiskPart (immune to StorageWMI 41001 & hybrid/Ventoy headers, with 3x retry)");
-            sb.AppendLine("  Write-Output ('STEP: Da mount ISO tai ' + $src + ' — dang xoa sach & chia phan vung Disk ' + $diskNum + '...')");
-            sb.AppendLine("  $dpLines = @('select disk ' + $diskNum, 'attributes disk clear readonly', 'online disk noerr', 'clean', 'convert mbr')");
-            sb.AppendLine("  if ($dualPart) {");
-            sb.AppendLine("    $dpLines += @('create partition primary size=4096', 'format fs=fat32 quick label=\"RTP_BOOT\"', 'active', 'assign', 'create partition primary', 'format fs=ntfs quick label=\"RTP_DATA\"', 'assign')");
-            sb.AppendLine("  } else {");
-            sb.AppendLine("    $dpLines += @('create partition primary', 'format fs=fat32 quick label=\"RTP_WINPE\"', 'active', 'assign')");
-            sb.AppendLine("  }");
-            sb.AppendLine("  $dpFile = Join-Path $env:TEMP ('rtp_dp_' + [guid]::NewGuid().ToString('N').Substring(0,8) + '.txt')");
-            sb.AppendLine("  [System.IO.File]::WriteAllLines($dpFile, $dpLines, [System.Text.Encoding]::ASCII)");
-            sb.AppendLine("  try {");
-            sb.AppendLine("    $dpOk = $false; $dpOut = ''");
-            sb.AppendLine("    for ($try = 1; $try -le 3; $try++) {");
-            sb.AppendLine("      $dpOut = (& diskpart.exe /s $dpFile 2>&1 | Out-String)");
-            sb.AppendLine("      if ($LASTEXITCODE -eq 0) { $dpOk = $true; break }");
-            sb.AppendLine("      if ($dpOut -match 'write protected|read-only') { throw 'USB dang bat khoa chong ghi (Write-Protected) hoac chip NAND da hong Read-Only vinh vien!' }");
-            sb.AppendLine("      Write-Output ('STEP: Thu lai DiskPart lan ' + $try + '/3 (cho Windows nha khoa o USB)...')");
-            sb.AppendLine("      Start-Sleep -Milliseconds 1800");
-            sb.AppendLine("    }");
-            sb.AppendLine("    if (-not $dpOk) { throw ('DiskPart that bai: ' + $dpOut.Trim()) }");
-            sb.AppendLine("  } finally { Remove-Item $dpFile -Force -ErrorAction SilentlyContinue }");
-            sb.AppendLine();
+            sb.AppendLine("  # 3A. Stage A: DiskPart Clean + Unlock (separate stage so VDS finishes re-enumerating USB!)");
+            sb.AppendLine("  Write-Output ('STEP: Da mount ISO tai ' + $src + ' — [Buoc 1/4] Dang xoa sach bang phan vung Disk ' + $diskNum + '...')");
+            sb.AppendLine("  $stageA = @\"");
+            sb.AppendLine("select disk $diskNum");
+            sb.AppendLine("online disk noerr");
+            sb.AppendLine("attributes disk clear readonly noerr");
+            sb.AppendLine("clean");
+            sb.AppendLine("exit");
+            sb.AppendLine("\"@");
+            sb.AppendLine("  Invoke-DiskPartScript $stageA 'DiskPart Clean' | Out-Null");
+            sb.AppendLine("  Start-Sleep -Milliseconds 2000");
             sb.AppendLine("  Update-HostStorageCache -ErrorAction SilentlyContinue");
+            sb.AppendLine();
+            sb.AppendLine("  # 3B. Stage B: Conditional convert MBR + Create Partitions + Format + Assign");
+            sb.AppendLine("  $dAfter = Get-Disk -Number $diskNum -ErrorAction Stop");
+            sb.AppendLine("  $convLine = if ($dAfter.PartitionStyle -ne 'MBR') { 'convert mbr' } else { '' }");
+            sb.AppendLine("  Write-Output ('STEP: [Buoc 2/4] Dang chia phan vung & dinh dang ' + $(if($dualPart){'4GB FAT32 Boot + NTFS Data'}else{'FAT32 Boot'}) + '...')");
+            sb.AppendLine("  if ($dualPart) {");
+            sb.AppendLine("    $stageB = @\"");
+            sb.AppendLine("select disk $diskNum");
+            sb.AppendLine("$convLine");
+            sb.AppendLine("create partition primary size=4096");
+            sb.AppendLine("format fs=fat32 quick label=\"RTP_BOOT\"");
+            sb.AppendLine("active");
+            sb.AppendLine("assign");
+            sb.AppendLine("create partition primary");
+            sb.AppendLine("format fs=ntfs quick label=\"RTP_DATA\"");
+            sb.AppendLine("assign");
+            sb.AppendLine("exit");
+            sb.AppendLine("\"@");
+            sb.AppendLine("  } else {");
+            sb.AppendLine("    $stageB = @\"");
+            sb.AppendLine("select disk $diskNum");
+            sb.AppendLine("$convLine");
+            sb.AppendLine("create partition primary");
+            sb.AppendLine("format fs=fat32 quick label=\"RTP_WINPE\"");
+            sb.AppendLine("active");
+            sb.AppendLine("assign");
+            sb.AppendLine("exit");
+            sb.AppendLine("\"@");
+            sb.AppendLine("  }");
+            sb.AppendLine("  Invoke-DiskPartScript $stageB 'DiskPart Partition/Format' | Out-Null");
+            sb.AppendLine("  Update-HostStorageCache -ErrorAction SilentlyContinue");
+            sb.AppendLine();
             sb.AppendLine("  $boot = ''; $data = ''");
-            sb.AppendLine("  for ($w = 0; $w -lt 16; $w++) {");
+            sb.AppendLine("  for ($w = 0; $w -lt 20; $w++) {");
             sb.AppendLine("    Start-Sleep -Milliseconds 500");
             sb.AppendLine("    $psNow = @(Get-Partition -DiskNumber $diskNum -ErrorAction SilentlyContinue | Sort-Object PartitionNumber)");
             sb.AppendLine("    if ($psNow.Count -ge 1 -and $psNow[0].DriveLetter) {");
-            sb.AppendLine("      $boot = ([string]$psNow[0].DriveLetter) + ':'");
-            sb.AppendLine("      if ($dualPart -and $psNow.Count -ge 2 -and $psNow[1].DriveLetter) { $data = ([string]$psNow[1].DriveLetter) + ':' }");
-            sb.AppendLine("      if (-not $dualPart -or $data) { break }");
+            sb.AppendLine("      $bCand = ([string]$psNow[0].DriveLetter) + ':'");
+            sb.AppendLine("      if (Test-Path ($bCand + '\\')) { $boot = $bCand }");
+            sb.AppendLine("      if ($dualPart -and $psNow.Count -ge 2 -and $psNow[1].DriveLetter) {");
+            sb.AppendLine("        $dCand = ([string]$psNow[1].DriveLetter) + ':'");
+            sb.AppendLine("        if (Test-Path ($dCand + '\\')) { $data = $dCand }");
+            sb.AppendLine("      }");
+            sb.AppendLine("      if ($boot -and (-not $dualPart -or $data)) { break }");
             sb.AppendLine("    }");
             sb.AppendLine("  }");
-            sb.AppendLine("  if (-not $boot) { throw 'Da chia phan vung nhung Windows chua gan ky tu o dia cho phan vung Boot. Rut cam lai USB va thu lai!' }");
+            sb.AppendLine("  if (-not $boot) { throw 'Da chia phan vung nhung Windows chua gan ky tu o dia cho phan vung Boot. Hay rut cam lai USB va thu lai!' }");
             sb.AppendLine();
             sb.AppendLine("  # 4. Copy ISO contents via Robocopy (/A-:R strips ISO ReadOnly flags & runs 3x faster)");
-            sb.AppendLine("  Write-Output ('STEP: Dang chep bootloader UEFI/Legacy + WinPE (~500 MB) sang ' + $boot + '...')");
+            sb.AppendLine("  Write-Output ('STEP: [Buoc 3/4] Dang chep bootloader UEFI/Legacy + WinPE (~500 MB) sang ' + $boot + '...')");
             sb.AppendLine("  & robocopy.exe ($src + '\\') ($boot + '\\') /E /R:2 /W:1 /A-:R /NFL /NDL /NJH /NJS /NP | Out-Null");
-            sb.AppendLine("  if ($LASTEXITCODE -ge 8) { throw ('Robocopy chep sang ' + $boot + ' that bai (ma ' + $LASTEXITCODE + '). Kiem tra USB co bi loi ngat ket noi khong!') }");
+            sb.AppendLine("  if ($LASTEXITCODE -ge 8) { throw ('Robocopy chep sang ' + $boot + ' that bai (ma ' + $LASTEXITCODE + '). Kiem tra USB co bi ngat ket noi khong!') }");
             sb.AppendLine("  New-Item -ItemType Directory -Force -Path ($boot + '\\RamTestPro\\Reports') | Out-Null");
+            sb.AppendLine("  if ($curExe -and (Test-Path $curExe)) { Copy-Item -Path $curExe -Destination ($boot + '\\RamTestPro\\RamTestPro.exe') -Force }");
             sb.AppendLine("  if ($data) {");
-            sb.AppendLine("    Write-Output ('STEP: Dang dong bo RamTestPro sang phan vung du lieu NTFS ' + $data + '...')");
+            sb.AppendLine("    Write-Output ('STEP: [Buoc 3/4] Dang dong bo RamTestPro sang phan vung du lieu NTFS ' + $data + '...')");
             sb.AppendLine("    New-Item -ItemType Directory -Force -Path ($data + '\\RamTestPro\\Reports') | Out-Null");
             sb.AppendLine("    if (Test-Path ($src + '\\RamTestPro')) {");
             sb.AppendLine("      & robocopy.exe ($src + '\\RamTestPro') ($data + '\\RamTestPro') /E /R:2 /W:1 /A-:R /NFL /NDL /NJH /NJS /NP | Out-Null");
             sb.AppendLine("      if ($LASTEXITCODE -ge 8) { throw ('Robocopy sang ' + $data + ' that bai (ma ' + $LASTEXITCODE + ')') }");
             sb.AppendLine("    }");
+            sb.AppendLine("    if ($curExe -and (Test-Path $curExe)) { Copy-Item -Path $curExe -Destination ($data + '\\RamTestPro\\RamTestPro.exe') -Force }");
             sb.AppendLine("  }");
             sb.AppendLine();
             sb.AppendLine("  # 5. Write Legacy BIOS MBR boot sector if bootsect.exe is bundled in ISO, ADK, or PATH");
@@ -346,17 +392,18 @@ namespace RamTestPro
             sb.AppendLine("  if ($bsCmd) { $bsCandidates += $bsCmd.Source }");
             sb.AppendLine("  foreach ($bs in $bsCandidates) {");
             sb.AppendLine("    if (Test-Path $bs) {");
-            sb.AppendLine("      Write-Output 'STEP: Dang ghi Boot Sector Legacy BIOS (bootsect /nt60 /mbr)...'");
+            sb.AppendLine("      Write-Output 'STEP: [Buoc 4/4] Dang ghi Boot Sector Legacy BIOS (bootsect /nt60 /mbr)...'");
             sb.AppendLine("      & $bs /nt60 $boot /force /mbr | Out-Null");
             sb.AppendLine("      break");
             sb.AppendLine("    }");
             sb.AppendLine("  }");
             sb.AppendLine();
             sb.AppendLine("  # 6. Flush USB write cache cleanly so unplugging cannot corrupt boot.wim");
-            sb.AppendLine("  Write-Output 'STEP: Dang xa bo dem ghi (Write-VolumeCache) dam bao an toan khi rut USB...'");
+            sb.AppendLine("  Write-Output 'STEP: [Buoc 4/4] Dang xa bo dem ghi (Write-VolumeCache) dam bao an toan khi rut USB...'");
             sb.AppendLine("  try { Write-VolumeCache -DriveLetter $boot.TrimEnd(':') -ErrorAction SilentlyContinue } catch {}");
             sb.AppendLine("  if ($data) { try { Write-VolumeCache -DriveLetter $data.TrimEnd(':') -ErrorAction SilentlyContinue } catch {} }");
             sb.AppendLine("  Write-Output ('BOOT_ROOT=' + $boot + '\\')");
+            sb.AppendLine("  if ($data) { Write-Output ('DATA_ROOT=' + $data + '\\') }");
             sb.AppendLine("} finally {");
             sb.AppendLine("  Dismount-DiskImage -ImagePath $isoPath -ErrorAction SilentlyContinue | Out-Null");
             sb.AppendLine("}");
@@ -396,7 +443,8 @@ namespace RamTestPro
                 }
 
                 bool dualPart = usb.SizeGB > 32.5;
-                string scriptText = BuildUsbFlashPsScript(isoPath, usb.DiskNumber, dualPart);
+                string selfExePath = Process.GetCurrentProcess().MainModule.FileName;
+                string scriptText = BuildUsbFlashPsScript(isoPath, usb.DiskNumber, dualPart, false, selfExePath);
                 string psFile = Path.Combine(Path.GetTempPath(), "rtp_flash_usb_" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".ps1");
                 File.WriteAllText(psFile, scriptText, new UTF8Encoding(true));
 
@@ -1014,7 +1062,7 @@ namespace RamTestPro
             sb.AppendLine("echo CANH BAO: Disk %DNUM% se bi XOA SACH va chia thanh 4GB FAT32 + NTFS! Go YES de xac nhan:");
             sb.AppendLine("set /p OK2=Xac nhan: ");
             sb.AppendLine("if /i not \"%OK2%\"==\"YES\" goto :done");
-            sb.AppendLine("powershell -NoProfile -ExecutionPolicy Bypass -Command \"$ErrorActionPreference='Stop'; $dp = @('select disk %DNUM%','attributes disk clear readonly','online disk noerr','clean','convert mbr','create partition primary size=4096','format fs=fat32 quick label=\\\"RTP_BOOT\\\"','active','assign','create partition primary','format fs=ntfs quick label=\\\"RTP_DATA\\\"','assign'); $f = Join-Path $env:TEMP 'rtp_dp_cmd.txt'; [IO.File]::WriteAllLines($f, $dp, [Text.Encoding]::ASCII); & diskpart.exe /s $f; Remove-Item $f -Force -EA SilentlyContinue; Start-Sleep -Seconds 2; $ps = @(Get-Partition -DiskNumber %DNUM% | Sort-Object PartitionNumber); $b = ([string]$ps[0].DriveLetter) + ':'; $d = if($ps.Count -ge 2 -and $ps[1].DriveLetter){([string]$ps[1].DriveLetter)+':'}else{''}; & robocopy.exe '%WORK%\\media\\' ($b + '\\') /E /R:2 /W:1 /A-:R /NFL /NDL /NJH /NJS /NP | Out-Null; if ($LASTEXITCODE -ge 8) { exit 8 }; if ($d) { New-Item -ItemType Directory -Force -Path ($d + '\\RamTestPro\\Reports') | Out-Null; & robocopy.exe '%KIT%RamTestPro' ($d + '\\RamTestPro') /E /R:2 /W:1 /A-:R /NFL /NDL /NJH /NJS /NP | Out-Null }; Write-Host ('[THANH CONG] Boot FAT32=' + $b + ' | Data NTFS=' + $d)\" >> \"%LOG%\" 2>&1 || goto :fail");
+            sb.AppendLine("powershell -NoProfile -ExecutionPolicy Bypass -Command \"$ErrorActionPreference='Stop'; $f1 = Join-Path $env:TEMP 'rtp_dp1.txt'; [IO.File]::WriteAllText($f1, \\\"select disk %DNUM%`r`nonline disk noerr`r`nattributes disk clear readonly noerr`r`nclean`r`nexit`r`n\\\", [Text.Encoding]::ASCII); & diskpart.exe /s $f1; Remove-Item $f1 -Force -EA SilentlyContinue; Start-Sleep -Seconds 2; $conv = if((Get-Disk -Number %DNUM%).PartitionStyle -ne 'MBR'){'convert mbr'}else{''}; $f2 = Join-Path $env:TEMP 'rtp_dp2.txt'; [IO.File]::WriteAllText($f2, \\\"select disk %DNUM%`r`n$conv`r`ncreate partition primary size=4096`r`nformat fs=fat32 quick label=RTP_BOOT`r`nactive`r`nassign`r`ncreate partition primary`r`nformat fs=ntfs quick label=RTP_DATA`r`nassign`r`nexit`r`n\\\", [Text.Encoding]::ASCII); & diskpart.exe /s $f2; Remove-Item $f2 -Force -EA SilentlyContinue; Start-Sleep -Seconds 2; $ps = @(Get-Partition -DiskNumber %DNUM% | Sort-Object PartitionNumber); $b = ([string]$ps[0].DriveLetter) + ':'; $d = if($ps.Count -ge 2 -and $ps[1].DriveLetter){([string]$ps[1].DriveLetter)+':'}else{''}; & robocopy.exe '%WORK%\\media\\' ($b + '\\') /E /R:2 /W:1 /A-:R /NFL /NDL /NJH /NJS /NP | Out-Null; if ($LASTEXITCODE -ge 8) { exit 8 }; if ($d) { New-Item -ItemType Directory -Force -Path ($d + '\\RamTestPro\\Reports') | Out-Null; & robocopy.exe '%KIT%RamTestPro' ($d + '\\RamTestPro') /E /R:2 /W:1 /A-:R /NFL /NDL /NJH /NJS /NP | Out-Null }; Write-Host ('[THANH CONG] Boot FAT32=' + $b + ' | Data NTFS=' + $d)\" >> \"%LOG%\" 2>&1 || goto :fail");
             sb.AppendLine("echo [THANH CONG] Da tao USB 2 phan vung (4GB FAT32 Boot + NTFS Data) cho USB lon > 32 GB!");
             sb.AppendLine("goto :done");
             sb.AppendLine();

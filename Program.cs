@@ -299,13 +299,17 @@ namespace RamTestPro
                 File.WriteAllBytes(Path.Combine(tmpMedia, @"sources\boot.wim"), new byte[1024]); // <180MB triggers size check
                 File.Copy(Path.Combine(tmpPe, @"RamTestPro\RamTestPro.exe"), Path.Combine(tmpMedia, @"RamTestPro\RamTestPro.exe"), true);
                 var verMock = WinPeBuilder.VerifyMedia(tmpMedia);
+                string psSingle = WinPeBuilder.BuildUsbFlashPsScript(@"C:\test.iso", 9, false);
+                string psDual = WinPeBuilder.BuildUsbFlashPsScript(@"C:\test.iso", 9, true);
                 peOk = pre.Checks.Count >= 7
                     && File.Exists(Path.Combine(tmpPe, "startnet.cmd"))
                     && File.Exists(Path.Combine(tmpPe, "Tao_USB_WinPE_RamTestPro.cmd"))
                     && File.Exists(Path.Combine(tmpPe, "Cai_ADK_Nhanh.cmd"))
                     && File.Exists(Path.Combine(tmpPe, @"RamTestPro\SHA256.txt"))
                     && !verIncomplete.AllPassed
-                    && verMock.Checks.Count >= 3;
+                    && verMock.Checks.Count >= 3
+                    && psSingle.Contains("diskpart.exe") && psSingle.Contains("robocopy.exe") && psSingle.Contains("Write-VolumeCache")
+                    && psDual.Contains("create partition primary size=4096") && psDual.Contains("format fs=ntfs quick");
             }
             finally { try { if (System.IO.Directory.Exists(tmpPe)) System.IO.Directory.Delete(tmpPe, true); } catch { } }
             Console.WriteLine("AddressMapper={0} | Thermal={1} | WinPeKit={2}", mapOk ? "PASS" : "FAIL", thOk ? "PASS" : "FAIL", peOk ? "PASS" : "FAIL");

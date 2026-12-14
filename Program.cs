@@ -186,7 +186,7 @@ namespace RamTestPro
             {
                 CaseId = "TP-DEMO-FAIL-C1",
                 RunStatus = "FAIL",
-                ModeName = "∞ Không giới hạn · 22 bài (C1 + Kênh + Nhiệt + SPD + BSOD)",
+                ModeName = "∞ Không giới hạn · 23 bài (C1 + iGPU DMA + Kênh + Nhiệt + SPD + BSOD)",
                 Machine = machine,
                 Memory = memAfter,
                 Sticks = sticks,
@@ -206,9 +206,27 @@ namespace RamTestPro
                 DimmLocate = demoLocate,
                 ThermalSummary = demoTherm,
                 ThermalSamples = demoThermPts,
-                BsodReport = demoBsod
+                BsodReport = demoBsod,
+                GpuStress = engine.LastGpuStress,
+                RepairState = "chip_replaced",
+                TechNote = "Đã thay chip C1 (Micron) & burn-in lại 4 vòng PASS"
             }, false).GetAwaiter().GetResult();
-            Console.WriteLine("Share FAIL Report: {0} | Code={1} | Url={2}", resFail.Success ? "PASS" : "FAIL", resFail.Code, resFail.Url);
+            Console.WriteLine("Share FAIL Report: {0} | Code={1} | Url={2} | TokenLen={3}",
+                resFail.Success ? "PASS" : "FAIL", resFail.Code, resFail.Url,
+                resFail.EditToken != null ? resFail.EditToken.Length : 0);
+
+            if (resFail.Success && !string.IsNullOrEmpty(resFail.EditToken))
+            {
+                bool metaOk = DiagnosticsReporter.UpdateReportMetaAsync(resFail.Code, resFail.EditToken, "warranty_done", "Đã thay chip C1 (Micron) & hoàn tất bảo hành 4 vòng PASS").GetAwaiter().GetResult();
+                Console.WriteLine("UpdateReportMeta: {0}", metaOk ? "PASS" : "FAIL");
+                var sns = new System.Collections.Generic.List<string>();
+                foreach (var s in sticks) if (!string.IsNullOrEmpty(s.SerialNumber)) sns.Add(s.SerialNumber);
+                if (sns.Count > 0)
+                {
+                    var snHist = DiagnosticsReporter.QuerySerialHistoryAsync(sns).GetAwaiter().GetResult();
+                    Console.WriteLine("SerialHistory matches for {0}: {1}", string.Join(",", sns), snHist.Count);
+                }
+            }
 
             return resPass.Success && resFail.Success ? 0 : 1;
         }
@@ -349,10 +367,40 @@ namespace RamTestPro
             bool qrOk = qrMat != null && qrMat.GetLength(0) >= 29
                 && qrMat[0, 0] && qrMat[0, 6] && qrMat[6, 0] && !qrMat[1, 1] && qrMat[3, 3]
                 && qrSvg.Contains("<svg") && qrSvg.Contains("<path");
-            bool coldOk = engine.GetPatternsForMode(TestMode.ColdToHotSoak).Count >= 22;
+            bool coldOk = engine.GetPatternsForMode(TestMode.ColdToHotSoak).Count >= 23;
             Console.WriteLine("v2.5.0 Self-Test: AddrLine={0} | XMP={1} | Minidump={2} | Wizard={3} | QR={4} | ColdToHot={5}",
                 addrOk ? "PASS" : "FAIL", xmpOk ? "PASS" : "FAIL", dumpOk ? "PASS" : "FAIL",
                 wizOk ? "PASS" : "FAIL", qrOk ? "PASS" : "FAIL", coldOk ? "PASS" : "FAIL");
+
+            // Verify v2.6.0: GPU Shared-VRAM DMA, RDTSC Row-Conflict Prober, 7 CPU Families, Instant BSOD Fault Checkpoint Recovery, Deep SMBIOS
+            var gpuProbe = GpuSharedRamStressor.Probe();
+            var gpuRes = engine.LastGpuStress;
+            bool gpuOk = gpuRes != null && gpuRes.BytesTransferred > 0 && gpuRes.ErrorsFound == 0;
+            var rdtscCal = AddressMapper.ProbeHardwareRowConflict();
+            bool rdtscOk = rdtscCal != null && rdtscCal.Supported && rdtscCal.BaseCycles > 0;
+            bool famOk = AddressMapper.DetectFamily("Intel(R) Core(TM) i7-10700K") == MemControllerFamily.IntelCore8to11
+                && AddressMapper.DetectFamily("Intel(R) Core(TM) Ultra 7 155H") == MemControllerFamily.IntelCoreUltra
+                && AddressMapper.DetectFamily("AMD Ryzen 5 3600 6-Core") == MemControllerFamily.AmdZen2
+                && AddressMapper.DetectFamily("AMD Ryzen 9 9950X 16-Core") == MemControllerFamily.AmdZen5;
+            bool smbiosOk = HardwareInfo.CleanSerialNumber("00000000") == "" && HardwareInfo.CleanSerialNumber("AB12CD34") == "AB12CD34";
+
+            bool ckptOk = false;
+            try
+            {
+                FlightRecorder.MarkRunStart("SMOKE-REC", 128, 1, "Own Address");
+                var ckErrs = new System.Collections.Generic.List<RamErrorRecord> {
+                    new RamErrorRecord { Timestamp = DateTime.Now, PatternName = "Own Address", VirtualAddress = 0x1000UL, PhysicalAddress = 0x200000UL, HasPhysicalAddress = true, Expected = 0UL, Actual = 4UL }
+                };
+                FlightRecorder.SaveInstantFaultCheckpoint("SMOKE-REC", 128, 1, "Own Address", 1, ckErrs, new ulong[] { 0x200000UL });
+                var recov = FlightRecorder.RecoverInterruptedSession();
+                ckptOk = recov != null && recov.HasRecovery && recov.CaseId == "SMOKE-REC" && recov.Errors.Count == 1 && recov.FaultyPfns.Count == 1 && recov.Errors[0].Actual == 4UL;
+            }
+            finally { FlightRecorder.MarkCleanExit(); }
+
+            Console.WriteLine("v2.6.0 Self-Test: GpuDma={0} ({1}, {2:0.00} GB/s) | RDTSC={3} ({4:0.0}->{5:0.0} cyc) | 7CpuFam={6} | Smbios={7} | BsodCkpt={8}",
+                gpuOk ? "PASS" : "FAIL", gpuProbe.BackendLabel, gpuRes != null ? gpuRes.ThroughputGBps : 0,
+                rdtscOk ? "PASS" : "FAIL", rdtscCal.BaseCycles, rdtscCal.PeakConflictCycles,
+                famOk ? "PASS" : "FAIL", smbiosOk ? "PASS" : "FAIL", ckptOk ? "PASS" : "FAIL");
 
             string report = RamTestEngine.ExportHtmlReport(
                 AppDomain.CurrentDomain.BaseDirectory, machine, mem, sticks, diag, whea,
@@ -361,7 +409,8 @@ namespace RamTestPro
                 bsodLive, "https://ramtestpro-reports.bangachieu2.workers.dev/r/TP-SMOKE1");
             Console.WriteLine("FULL HTML Report ({0} tests): {1}", engine.PatternResults.Count, report);
             return ok && nativeOk && spdOk && mapOk && thOk && peOk && addrOk && xmpOk && dumpOk && wizOk && qrOk && coldOk
-                && diag.TotalErrors == 0 && engine.PatternResults.Count == 22 && latPts.Count >= 6 ? 0 : 1;
+                && gpuOk && rdtscOk && famOk && smbiosOk && ckptOk
+                && diag.TotalErrors == 0 && engine.PatternResults.Count == 23 && latPts.Count >= 6 ? 0 : 1;
         }
     }
 }

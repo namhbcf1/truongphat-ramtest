@@ -488,5 +488,32 @@ namespace RamTestPro
             output = "✓ Đã xóa danh sách {badmemory} (badmemorylist cleared) và bật lại badmemoryaccess yes.\r\n\r\n" + QueryCurrentBadMemoryList();
             return true;
         }
+
+        public static bool ScheduleNextBootBareMetalMemDiag(out string output)
+        {
+            if (HardwareInfo.DetectWinPe())
+            {
+                output = "Đang chạy trên USB WinPE — Hãy dùng ngay mục '[2] Bare-Metal UEFI RAM Test' trong menu boot USB hoặc nhúng Memtest86+ UEFI.";
+                return false;
+            }
+            if (!HardwareInfo.IsAdministrator())
+            {
+                output = "Cần chạy RamTestPro.exe bằng quyền Administrator để đặt lịch quét bộ nhớ khi khởi động lại.";
+                return false;
+            }
+
+            string outCmd;
+            int rc = RunBcdEdit("/bootsequence {memdiag} /addfirst", out outCmd);
+            if (rc != 0)
+            {
+                output = "Không đặt được lịch {memdiag} (một số bản Windows thiếu BCD {memdiag}):\r\n" + outCmd;
+                return false;
+            }
+
+            output = "✓ Đã hẹn chạy Windows Memory Diagnostic (Bare-Metal 99.9% RAM, trước khi Windows nạp Kernel) ở LẦN KHỞI ĐỘNG TỚI!\r\n" +
+                     "Chỉ cần Khởi động lại máy → Hệ thống sẽ tự quét toàn bộ 99.9% RAM vật lý ngoài môi trường Windows.\r\n" +
+                     "Kết quả sẽ được RamTest Pro tự đọc lại trong mục SMBIOS & WHEA sau khi vào lại Windows.\r\n\r\n" + outCmd;
+            return true;
+        }
     }
 }

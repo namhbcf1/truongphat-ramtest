@@ -113,8 +113,8 @@
     <div class="brand">
       <div class="logo">TP</div>
       <div class="brand-txt">
-        <b>RAMTEST PRO HUB v2.5</b>
-        <span>Phiếu QR · Decision Tree · BSOD · SPD/FW Lab</span>
+        <b>RAMTEST PRO HUB v2.6</b>
+        <span>Phiếu QR · Serial BH · GPU DMA · SPD/FW</span>
       </div>
     </div>
     <div class="space"></div>
@@ -249,9 +249,10 @@
       <h2 style="margin:0 0 6px;color:var(--cyan);font-size:18px">🔍 Tra cứu nhanh báo cáo theo Mã (TP-XXXXXX)</h2>
       <p class="muted" style="margin-top:0">Nhập mã báo cáo từ tem máy hoặc khách hàng để mở trang HTML đầy đủ sơ đồ 2 mặt PCB, SPD/FW &amp; 22 thuật toán kiểm tra.</p>
       <div class="controls">
-        <input id="lookupCode" placeholder="Ví dụ: TP-JNWAXX" style="width:260px;font-weight:700;text-transform:uppercase">
-        <button id="btnGoLookup" class="primary">Mở báo cáo đầy đủ →</button>
+        <input id="lookupCode" placeholder="Mã phiếu TP-XXXXXX hoặc Serial RAM..." style="width:280px;font-weight:700;text-transform:uppercase">
+        <button id="btnGoLookup" class="primary">Tra cứu →</button>
       </div>
+      <div id="serialRes" style="margin-top:12px"></div>
     </div>
     <div class="card">
       <h2 style="margin:0 0 6px;color:var(--cyan);font-size:17px">🧰 Tải RamTest Pro &amp; Bộ công cụ phần cứng mã nguồn mở chuẩn</h2>
@@ -310,9 +311,21 @@ $('tSpd').onclick = () => switchTab('Spd');
 $('tIssues').onclick = () => switchTab('Issues');
 $('tStats').onclick = () => switchTab('Stats');
 $('tLookup').onclick = () => switchTab('Lookup');
-$('btnGoLookup').onclick = () => {
+$('btnGoLookup').onclick = async () => {
   const c = $('lookupCode').value.trim().toUpperCase();
-  if (c) window.open('/r/' + encodeURIComponent(c), '_blank');
+  if (!c) return;
+  if (/^TP-[A-Z0-9]{6}$/.test(c)) {
+    window.open('/r/' + encodeURIComponent(c), '_blank');
+    return;
+  }
+  const res = await fetch('/api/serial?sn=' + encodeURIComponent(c)).then(r => r.json()).catch(() => ({ rows: [] }));
+  const box = $('serialRes');
+  if (!res.rows || !res.rows.length) {
+    box.innerHTML = '<div class="alert-box alert-warn">Không tìm thấy lịch sử cho Serial: <code>' + c.replace(/</g,'&lt;') + '</code></div>';
+    return;
+  }
+  box.innerHTML = '<div class="tbl-wrap"><table><tr><th>Serial</th><th>Phiếu</th><th>Thời gian</th><th>Máy</th><th>Chip lỗi</th><th>Tổng lỗi</th></tr>' +
+    res.rows.map(x => `<tr><td><code>${x.sn}</code></td><td><a href="/r/${x.share_code}" target="_blank">${x.share_code}</a></td><td>${fmtTime(x.created_at)}</td><td>${x.model}</td><td><b>${x.bad_chips || 'OK'}</b></td><td class="${x.total_errors > 0 ? 'open' : 'PASS'}">${x.total_errors}</td></tr>`).join('') + '</table></div>';
 };
 $('lookupCode').onkeydown = e => { if (e.key === 'Enter') $('btnGoLookup').click(); };
 
@@ -346,7 +359,7 @@ function getFilteredRuns() {
     if (fs === 'SPD' && !(r.spd_warn > 0)) return false;
     if (fs === 'PASS' && (hasErr || r.run_status === 'STOPPED')) return false;
     if (fs === 'STOPPED' && r.run_status !== 'STOPPED') return false;
-    return [r.share_code, r.case_id, r.model, r.cpu, r.ram, r.bad_chips, r.classification, r.run_status].join(' ').toLowerCase().includes(q);
+    return [r.share_code, r.case_id, r.model, r.cpu, r.ram, r.serials, r.repair_state, r.tech_note, r.bad_chips, r.classification, r.run_status].join(' ').toLowerCase().includes(q);
   });
 }
 
@@ -445,8 +458,14 @@ function render() {
     const st = r.total_errors > 0 ? 'FAIL' : (r.whea_errors > 0 ? 'WHEA' : r.run_status);
     sp.className = 'tag ' + st;
     sp.textContent = st === 'FAIL' ? ('LỖI (' + r.total_errors + ')') : (st === 'WHEA' ? ('WHEA (' + r.whea_errors + ')') : (st === 'STOPPED' ? 'DỪNG' : 'PASS'));
-    tdSt.appendChild(sp); tr.appendChild(tdSt);
-    tbR.appendChild(tr);
+    tdSt.appendChild(sp);
+    if (r.repair_state && r.repair_state !== 'open') {
+      const rpMap = { chip_replaced:'Đã thay chip', pfn_locked:'Khóa PFN', spd_flashed:'Nạp SPD', cleaned_xmp:'Hạ XMP', warranty_done:'BH OK' };
+      const spR = document.createElement('div'); spR.className = 'muted'; spR.style.fontSize = '11px'; spR.style.marginTop = '3px';
+      spR.textContent = '🛠️ ' + (rpMap[r.repair_state] || r.repair_state);
+      tdSt.appendChild(spR);
+    }
+    tr.appendChild(tdSt); tbR.appendChild(tr);
   }
 
   const qi = $('qIss').value.trim().toLowerCase(), fc = $('fCode').value;

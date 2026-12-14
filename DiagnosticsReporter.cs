@@ -16,7 +16,20 @@ namespace RamTestPro
         public bool Success;
         public string Code;
         public string Url;
+        public string EditToken;
         public string Error;
+    }
+
+    public class SerialHistoryMatch
+    {
+        public string Serial;
+        public string ShareCode;
+        public string Part;
+        public string Mfg;
+        public string Model;
+        public long TotalErrors;
+        public string BadChips;
+        public long CreatedAt;
     }
 
     public class FullReportContext
@@ -44,6 +57,9 @@ namespace RamTestPro
         public ThermalAnalysis ThermalSummary;
         public List<ThermalSample> ThermalSamples;
         public BsodHistoryReport BsodReport;
+        public GpuStressPassResult GpuStress;
+        public string RepairState = "";
+        public string TechNote = "";
     }
 
     /// <summary>
@@ -57,7 +73,7 @@ namespace RamTestPro
         public const string CollectorUrl = BaseUrl + "/v1/events";
         public const string ReportsUrl = BaseUrl + "/v1/reports";
         public const string DashboardUrl = BaseUrl + "/";
-        public const string AppVersion = "2.5.0";
+        public const string AppVersion = "2.6.0";
 
         private static int _osBuild = 0;
         private static string _model;
@@ -598,7 +614,7 @@ namespace RamTestPro
                 }
                 sb.Append("],");
 
-                // Sticks
+                // Sticks (with Serial, FormFactor, Onboard, Ranks, RatedSpeed, Voltage)
                 sb.Append("\"sticks\":[");
                 if (ctx.Sticks != null)
                 {
@@ -606,12 +622,29 @@ namespace RamTestPro
                     {
                         if (i > 0) sb.Append(",");
                         var s = ctx.Sticks[i];
-                        sb.AppendFormat(inv, "{{\"slot\":\"{0}\",\"bank\":\"{1}\",\"mb\":{2},\"type\":\"{3}\",\"speed\":{4},\"mfg\":\"{5}\",\"part\":\"{6}\",\"dw\":{7},\"tw\":{8},\"ecc\":{9}}}",
+                        sb.AppendFormat(inv, "{{\"slot\":\"{0}\",\"bank\":\"{1}\",\"mb\":{2},\"type\":\"{3}\",\"speed\":{4},\"mfg\":\"{5}\",\"part\":\"{6}\",\"sn\":\"{7}\",\"ff\":\"{8}\",\"onboard\":{9},\"ranks\":{10},\"volt_mv\":{11},\"dw\":{12},\"tw\":{13},\"ecc\":{14}}}",
                             JsonEscape(s.DeviceLocator), JsonEscape(s.BankLocator ?? ""), s.CapacityMB, JsonEscape(s.MemoryType), s.SpeedMHz,
-                            JsonEscape(s.Manufacturer), JsonEscape(s.PartNumber), s.DataWidth, s.TotalWidth, s.HasEcc ? "true" : "false");
+                            JsonEscape(s.Manufacturer), JsonEscape(s.PartNumber), JsonEscape(s.SerialNumber ?? ""),
+                            JsonEscape(s.FormFactor ?? "DIMM"), s.IsSolderedOnboard ? "true" : "false",
+                            s.RankCount, s.ConfiguredVoltageMv, s.DataWidth, s.TotalWidth, s.HasEcc ? "true" : "false");
                     }
                 }
                 sb.Append("],");
+
+                if (ctx.GpuStress != null)
+                {
+                    sb.AppendFormat(inv, "\"gpu_stress\":{{\"backend\":\"{0}\",\"gpu\":\"{1}\",\"gbps\":{2:0.00},\"err\":{3}}},",
+                        JsonEscape(CleanText(ctx.GpuStress.BackendUsed, 48, "")),
+                        JsonEscape(CleanText(ctx.GpuStress.GpuName, 64, "")),
+                        ctx.GpuStress.ThroughputGBps,
+                        ctx.GpuStress.ErrorsFound);
+                }
+                if (!string.IsNullOrEmpty(ctx.RepairState) || !string.IsNullOrEmpty(ctx.TechNote))
+                {
+                    sb.AppendFormat(inv, "\"repair_state\":\"{0}\",\"tech_note\":\"{1}\",",
+                        JsonEscape(CleanText(ctx.RepairState, 32, "open")),
+                        JsonEscape(CleanText(ctx.TechNote, 240, "")));
+                }
 
                 // Bench
                 sb.AppendFormat(inv, "\"bench\":{{\"write\":{0:0.00},\"read\":{1:0.00},\"copy\":{2:0.00},\"theory\":{3:0.0}}},",
@@ -677,17 +710,84 @@ namespace RamTestPro
 
                 var mCode = Regex.Match(resp, "\"code\"\\s*:\\s*\"([^\"]+)\"");
                 var mUrl = Regex.Match(resp, "\"url\"\\s*:\\s*\"([^\"]+)\"");
+                var mTok = Regex.Match(resp, "\"edit_token\"\\s*:\\s*\"([^\"]+)\"");
                 return new ShareReportResult
                 {
                     Success = mCode.Success && mUrl.Success,
                     Code = mCode.Success ? mCode.Groups[1].Value : "",
                     Url = mUrl.Success ? mUrl.Groups[1].Value : "",
+                    EditToken = mTok.Success ? mTok.Groups[1].Value : "",
                     Error = mCode.Success ? null : "Phản hồi không hợp lệ"
                 };
             });
         }
+
+        public static async Task<List<SerialHistoryMatch>> QuerySerialHistoryAsync(IEnumerable<string> serials)
+        {
+            var list = new List<SerialHistoryMatch>();
+            if (Environment.GetEnvironmentVariable("RAMTESTPRO_NO_TELEMETRY") == "1" || serials == null) return list;
+            var clean = new List<string>();
+            foreach (var raw in serials)
+            {
+                string s = CleanText(raw, 48, "");
+                if (s.Length >= 4 && !clean.Contains(s)) clean.Add(s);
+            }
+            if (clean.Count == 0) return list;
+
+            return await Task.Run(() =>
+            {
+                try
+                {
+                    string qUrl = BaseUrl + "/api/serial?sn=" + Uri.EscapeDataString(string.Join(",", clean));
+                    var req = (HttpWebRequest)WebRequest.Create(qUrl);
+                    req.UserAgent = "RamTestPro/" + AppVersion;
+                    req.Timeout = 6000;
+                    string body;
+                    using (var resp = (HttpWebResponse)req.GetResponse())
+                    using (var sr = new StreamReader(resp.GetResponseStream()))
+                        body = sr.ReadToEnd();
+
+                    var mRows = Regex.Matches(body, "\\{\"sn\":\"([^\"]*)\",\"share_code\":\"([^\"]*)\",\"part\":\"([^\"]*)\",\"mfg\":\"([^\"]*)\",\"model\":\"([^\"]*)\",\"total_errors\":(\\d+),\"bad_chips\":\"([^\"]*)\",\"created_at\":(\\d+)");
+                    foreach (Match m in mRows)
+                    {
+                        long errs, ts;
+                        long.TryParse(m.Groups[6].Value, out errs);
+                        long.TryParse(m.Groups[8].Value, out ts);
+                        list.Add(new SerialHistoryMatch
+                        {
+                            Serial = m.Groups[1].Value,
+                            ShareCode = m.Groups[2].Value,
+                            Part = m.Groups[3].Value,
+                            Mfg = m.Groups[4].Value,
+                            Model = m.Groups[5].Value,
+                            TotalErrors = errs,
+                            BadChips = m.Groups[7].Value,
+                            CreatedAt = ts
+                        });
+                    }
+                }
+                catch { }
+                return list;
+            });
+        }
+
+        public static async Task<bool> UpdateReportMetaAsync(string shareCode, string editToken, string repairState, string techNote)
+        {
+            if (string.IsNullOrEmpty(shareCode) || string.IsNullOrEmpty(editToken)) return false;
+            return await Task.Run(() =>
+            {
+                string json = string.Format("{{\"share_code\":\"{0}\",\"edit_token\":\"{1}\",\"repair_state\":\"{2}\",\"tech_note\":\"{3}\"}}",
+                    JsonEscape(shareCode), JsonEscape(editToken),
+                    JsonEscape(CleanText(repairState, 32, "open")),
+                    JsonEscape(CleanText(techNote, 240, "")));
+                string st, body;
+                return PostRawJson(BaseUrl + "/api/report-meta", json, out st, out body);
+            });
+        }
     }
 }
+
+
 
 
 

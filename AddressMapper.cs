@@ -7,9 +7,23 @@ namespace RamTestPro
     public enum MemControllerFamily
     {
         Unknown,
+        IntelCore8to11,
         IntelCore12to14,
+        IntelCoreUltra,
+        AmdZen2,
         AmdZen3,
-        AmdZen4
+        AmdZen4,
+        AmdZen5
+    }
+
+    public class RowConflictCalibration
+    {
+        public bool Supported;
+        public double BaseCycles;
+        public double PeakConflictCycles;
+        public double ConflictRatio;
+        public int StrongestBankBit = -1;
+        public string Summary = "";
     }
 
     public class DramCoordinate
@@ -95,6 +109,19 @@ namespace RamTestPro
         {
             switch (fam)
             {
+                case MemControllerFamily.IntelCore8to11:
+                    return new HashProfile
+                    {
+                        Name = "Intel Core 8–11th Gen · DDR4 (hash DRAMA đảo ngược công khai)",
+                        ChannelMask = Bits(7, 8, 12, 13, 18, 19),
+                        RankMask = Bits(16, 20),
+                        BankGroupMasks = new[] { Bits(6, 13), Bits(14, 18) },
+                        BankMasks = new[] { Bits(15, 19), Bits(17, 21) },
+                        RowShift = 18,
+                        RowBits = 17,
+                        ColShift = 3,
+                        ColBits = 10
+                    };
                 case MemControllerFamily.IntelCore12to14:
                     return new HashProfile
                     {
@@ -105,6 +132,32 @@ namespace RamTestPro
                         BankMasks = new[] { Bits(16, 20), Bits(17, 21) },
                         RowShift = 18,
                         RowBits = ddr5 ? 16 : 17,
+                        ColShift = 3,
+                        ColBits = 10
+                    };
+                case MemControllerFamily.IntelCoreUltra:
+                    return new HashProfile
+                    {
+                        Name = "Intel Core Ultra (Meteor/Arrow Lake) · DDR5/LPDDR5X",
+                        ChannelMask = Bits(7, 8, 9, 12, 14, 18, 20),
+                        RankMask = Bits(16, 20),
+                        BankGroupMasks = new[] { Bits(6, 13), Bits(15, 19), Bits(17, 21) },
+                        BankMasks = new[] { Bits(16, 21), Bits(18, 22) },
+                        RowShift = 18,
+                        RowBits = 16,
+                        ColShift = 3,
+                        ColBits = 10
+                    };
+                case MemControllerFamily.AmdZen2:
+                    return new HashProfile
+                    {
+                        Name = "AMD Zen 2 (Ryzen 3000/4000) · DDR4",
+                        ChannelMask = Bits(8, 12, 14, 16, 18, 20),
+                        RankMask = Bits(16, 20),
+                        BankGroupMasks = new[] { Bits(9, 17), Bits(10, 18) },
+                        BankMasks = new[] { Bits(11, 19), Bits(13, 21) },
+                        RowShift = 18,
+                        RowBits = 17,
                         ColShift = 3,
                         ColBits = 10
                     };
@@ -124,7 +177,20 @@ namespace RamTestPro
                 case MemControllerFamily.AmdZen4:
                     return new HashProfile
                     {
-                        Name = "AMD Zen 4 · DDR5 (hash ZenHammer đảo ngược công khai)",
+                        Name = "AMD Zen 4 (Ryzen 7000/8000) · DDR5 (hash ZenHammer đảo ngược công khai)",
+                        ChannelMask = Bits(8, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30),
+                        RankMask = Bits(18, 22),
+                        BankGroupMasks = new[] { Bits(9, 19), Bits(10, 20), Bits(11, 21) },
+                        BankMasks = new[] { Bits(13, 23), Bits(15, 25) },
+                        RowShift = 18,
+                        RowBits = 16,
+                        ColShift = 3,
+                        ColBits = 10
+                    };
+                case MemControllerFamily.AmdZen5:
+                    return new HashProfile
+                    {
+                        Name = "AMD Zen 5 (Ryzen 9000/AI 300) · DDR5",
                         ChannelMask = Bits(8, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30),
                         RankMask = Bits(18, 22),
                         BankGroupMasks = new[] { Bits(9, 19), Bits(10, 20), Bits(11, 21) },
@@ -155,26 +221,36 @@ namespace RamTestPro
             string c = (cpuName ?? "").ToUpperInvariant();
             if (c.Contains("INTEL"))
             {
-                // 12th/13th/14th Gen Core (e.g. i5-12400, i7-13700H, i9-14900K, i5-1340P) and Core Ultra
+                if (c.Contains("CORE(TM) ULTRA") || c.Contains("CORE ULTRA"))
+                    return MemControllerFamily.IntelCoreUltra;
                 var m = Regex.Match(c, @"I[3579]-(\d{4,5})");
                 if (m.Success)
                 {
                     string num = m.Groups[1].Value;
                     if (num.StartsWith("12") || num.StartsWith("13") || num.StartsWith("14")) return MemControllerFamily.IntelCore12to14;
+                    if (num.StartsWith("8") || num.StartsWith("9") || num.StartsWith("10") || num.StartsWith("11")) return MemControllerFamily.IntelCore8to11;
                 }
-                if (c.Contains("13TH GEN") || c.Contains("12TH GEN") || c.Contains("14TH GEN") || c.Contains("CORE(TM) ULTRA") || c.Contains("CORE ULTRA"))
-                    return MemControllerFamily.IntelCore12to14;
+                if (c.Contains("12TH GEN") || c.Contains("13TH GEN") || c.Contains("14TH GEN")) return MemControllerFamily.IntelCore12to14;
+                if (c.Contains("10TH GEN") || c.Contains("11TH GEN") || c.Contains("8TH GEN") || c.Contains("9TH GEN")) return MemControllerFamily.IntelCore8to11;
                 return MemControllerFamily.Unknown;
             }
             if (c.Contains("AMD") || c.Contains("RYZEN"))
             {
+                if (c.Contains("AI 9") || c.Contains("AI 7") || c.Contains("AI 5") || c.Contains("AI 3"))
+                    return MemControllerFamily.AmdZen5;
                 var m = Regex.Match(c, @"RYZEN\s+\d\s+(?:PRO\s+)?(\d{4})");
                 if (m.Success)
                 {
                     int n = int.Parse(m.Groups[1].Value);
                     int series = n / 1000;
-                    if (series == 7 || series == 8 || series == 9) return MemControllerFamily.AmdZen4;
-                    if (series == 5 || series == 6) return MemControllerFamily.AmdZen3;
+                    if (series == 9) return MemControllerFamily.AmdZen5;
+                    if (series == 7 || series == 8) return MemControllerFamily.AmdZen4;
+                    if (series == 5 || series == 6)
+                    {
+                        if (n == 5500 && !c.Contains("X") && !c.Contains("GT")) return MemControllerFamily.AmdZen3;
+                        return (n == 5300 || n == 5500 || n == 5700) && c.Contains("U") ? MemControllerFamily.AmdZen2 : MemControllerFamily.AmdZen3;
+                    }
+                    if (series == 3 || series == 4) return MemControllerFamily.AmdZen2;
                 }
                 return MemControllerFamily.Unknown;
             }
@@ -226,7 +302,7 @@ namespace RamTestPro
                 {
                     string t = (s.MemoryType ?? "").ToUpperInvariant();
                     if (t.Contains("DDR5")) ddr5 = true;
-                    if (t.Contains("LPDDR")) lpddr = true;
+                    if (t.Contains("LPDDR") || s.IsSolderedOnboard) lpddr = true;
                 }
             }
             res.ProfileName = GetProfile(res.Family, ddr5).Name;
@@ -330,8 +406,65 @@ namespace RamTestPro
 
             res.Notes.Add("Hash XOR kênh/bank của Intel/AMD không được công bố chính thức; app dùng mặt nạ đảo ngược công khai và TỰ KIỂM CHỨNG: lỗi từ 1 thanh phải dồn về 1 kênh. Nếu lỗi rải đều 2 kênh, độ tin cậy được hạ xuống Thấp.");
             if (res.Family == MemControllerFamily.Unknown)
-                res.Notes.Add("CPU không thuộc Intel Core 12–14 / AMD Zen 3–4 → dùng hồ sơ chung, độ chính xác thấp hơn.");
+                res.Notes.Add("CPU chưa khớp hồ sơ IMC chi tiết → dùng hồ sơ chung.");
             return res;
+        }
+
+        /// <summary>
+        /// Live DRAMA-style RDTSC + CLFLUSH Row-Buffer Conflict timing prober.
+        /// Measures cycles for same-bank row-miss thrashing vs normal baseline access on actual hardware.
+        /// </summary>
+        public static RowConflictCalibration ProbeHardwareRowConflict()
+        {
+            var cal = new RowConflictCalibration();
+            if (!NativeMemoryOps.IsNativeAvailable)
+            {
+                cal.Summary = "Chế độ Fallback chưa hỗ trợ lệnh RDTSC/CLFLUSH trực tiếp.";
+                return cal;
+            }
+
+            const ulong allocBytes = 4UL * 1024UL * 1024UL;
+            using (var blk = AweMemoryManager.AllocateBestAvailable(allocBytes, AweMemoryManager.HasLockMemoryPrivilege))
+            {
+                if (blk == null || blk.BaseAddress == IntPtr.Zero)
+                {
+                    cal.Summary = "Không đủ vùng nhớ 4 MB liên tục để đo Row-Buffer conflict.";
+                    return cal;
+                }
+
+                const ulong iters = 2500;
+                // Warm up page table mappings
+                NativeMemoryOps.NonTemporalFill64(blk.BaseAddress, allocBytes / 8UL, 0x55AA55AA55AA55AAUL);
+                // Baseline: +64 bytes (same DRAM row buffer / adjacent cache line -> low latency)
+                ulong minCyc = ulong.MaxValue;
+                for (int r = 0; r < 4; r++)
+                {
+                    ulong c = NativeMemoryOps.MeasurePairConflictCycles(blk.BaseAddress, IntPtr.Add(blk.BaseAddress, 64), iters);
+                    if (c > 0 && c < minCyc) minCyc = c;
+                }
+
+                ulong maxCyc = minCyc;
+                int bestBit = -1;
+                for (int bit = 13; bit <= 20; bit++)
+                {
+                    int off = 1 << bit;
+                    if ((ulong)off >= allocBytes) break;
+                    ulong c = NativeMemoryOps.MeasurePairConflictCycles(blk.BaseAddress, IntPtr.Add(blk.BaseAddress, off), iters);
+                    if (c > maxCyc) { maxCyc = c; bestBit = bit; }
+                }
+
+                cal.Supported = minCyc > 0 && minCyc < ulong.MaxValue;
+                cal.BaseCycles = (double)minCyc / iters;
+                cal.PeakConflictCycles = (double)maxCyc / iters;
+                cal.ConflictRatio = cal.BaseCycles > 0 ? (cal.PeakConflictCycles / cal.BaseCycles) : 1.0;
+                cal.StrongestBankBit = bestBit;
+                cal.Summary = string.Format(
+                    "Đo xung đột Row-Buffer RDTSC+CLFLUSH ({0}): Baseline {1:0.0} cyc/pair → Đỉnh xung đột {2:0.0} cyc/pair (hệ số {3:0.00}× tại bước 2^{4} = {5} KB).",
+                    blk.IsAwePhysical ? "AWE Physical" : "Virtual",
+                    cal.BaseCycles, cal.PeakConflictCycles, cal.ConflictRatio,
+                    bestBit > 0 ? bestBit : 13, bestBit > 0 ? ((1 << bestBit) / 1024) : 8);
+                return cal;
+            }
         }
 
         /// <summary>Generates demo physical addresses that hash to the given channel (for demo/verification).</summary>

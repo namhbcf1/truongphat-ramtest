@@ -131,6 +131,14 @@ namespace RamTestPro
         private readonly List<PatternRunResult> _patternResults = new List<PatternRunResult>();
         private long _totalErrors;
         private long _bytesProcessed;
+        private int _firstErrorAlerted;
+        private int _lastCheckpointTick;
+        private string _activeCaseId = "";
+        private int _activePass = 1;
+        private string _activePattern = "";
+
+        public bool EnableSoundAlerts = true;
+        public int EarlyStopErrorLimit = 0;
 
         public event Action<TestProgressSnapshot> OnProgress;
         public event Action<RamErrorRecord> OnErrorFound;
@@ -145,6 +153,30 @@ namespace RamTestPro
         public double LastCoveragePercent { get; private set; }
         public BenchmarkResult LastBenchmark { get; set; }
         public List<LatencyPoint> LastLatencyLadder { get; set; }
+        public GpuStressPassResult LastGpuStress { get; set; }
+
+        public void RestoreRecoveredErrors(IEnumerable<RamErrorRecord> errs, IEnumerable<ulong> pfns, ulong testedMB)
+        {
+            RamErrorRecord dummy;
+            while (_errors.TryDequeue(out dummy)) { }
+            _faultyPhysicalPages.Clear();
+            Interlocked.Exchange(ref _totalErrors, 0);
+            if (testedMB > 0) LastActualTestedMB = testedMB;
+            if (pfns != null)
+                foreach (ulong p in pfns) _faultyPhysicalPages.TryAdd(p & ~0xFFFUL, 1);
+            if (errs != null)
+            {
+                foreach (var e in errs)
+                {
+                    if (e == null) continue;
+                    Interlocked.Increment(ref _totalErrors);
+                    if (e.HasPhysicalAddress) _faultyPhysicalPages.TryAdd(e.PhysicalAddress & ~0xFFFUL, 1);
+                    _errors.Enqueue(e);
+                    var h = OnErrorFound;
+                    if (h != null) h(e);
+                }
+            }
+        }
 
         private void Log(string msg)
         {
@@ -154,7 +186,7 @@ namespace RamTestPro
 
         private void RecordError(string pattern, AllocatedMemoryBlock block, ulong virtualAddr, ulong expected, ulong actual)
         {
-            Interlocked.Increment(ref _totalErrors);
+            long errNum = Interlocked.Increment(ref _totalErrors);
             ulong phys = 0;
             bool hasPhys = block != null && block.TryTranslateToPhysical(virtualAddr, out phys);
             if (hasPhys) _faultyPhysicalPages.TryAdd(phys & ~0xFFFUL, 1);
@@ -174,6 +206,21 @@ namespace RamTestPro
                 _errors.Enqueue(rec);
                 var h = OnErrorFound;
                 if (h != null) h(rec);
+            }
+
+            if (EnableSoundAlerts && Interlocked.CompareExchange(ref _firstErrorAlerted, 1, 0) == 0)
+            {
+                Task.Run(() =>
+                {
+                    try { Console.Beep(1400, 140); Console.Beep(1850, 140); Console.Beep(2200, 200); } catch { }
+                });
+            }
+
+            int nowTick = Environment.TickCount;
+            if (errNum == 1 || errNum == 4 || errNum == 16 || errNum == 64 || Math.Abs(nowTick - _lastCheckpointTick) > 3000)
+            {
+                _lastCheckpointTick = nowTick;
+                FlightRecorder.SaveInstantFaultCheckpoint(_activeCaseId, LastActualTestedMB, _activePass, pattern, errNum, _errors.ToArray(), _faultyPhysicalPages.Keys);
             }
         }
 
@@ -224,10 +271,11 @@ namespace RamTestPro
                         "Atomic Contention & False Sharing",
                         "Mirror Move & Random Stride (TM5)",
                         "FFT / VT3 Butterfly (y-cruncher)",
+                        "iGPU Shared-VRAM & Write-Combine DMA",
                         "Thermal-Loaded Bit Fade (Rò điện tích)"
                     };
                 default:
-                    // Full 22 Semiconductor + OC + Signal Integrity Suite
+                    // Full 23 Semiconductor + OC + Signal Integrity + iGPU Shared-VRAM Suite
                     return new List<string> {
                         "Own Address (CLFLUSH)",
                         "March C- (10N • CLFLUSH)",
@@ -250,6 +298,7 @@ namespace RamTestPro
                         "Atomic Contention & False Sharing",
                         "Mirror Move & Random Stride (TM5)",
                         "FFT / VT3 Butterfly (y-cruncher)",
+                        "iGPU Shared-VRAM & Write-Combine DMA",
                         "Thermal-Loaded Bit Fade (Rò điện tích)"
                     };
             }
@@ -263,10 +312,14 @@ namespace RamTestPro
             _patternResults.Clear();
             Interlocked.Exchange(ref _totalErrors, 0);
             Interlocked.Exchange(ref _bytesProcessed, 0);
+            Interlocked.Exchange(ref _firstErrorAlerted, 0);
+            _lastCheckpointTick = Environment.TickCount;
+            _activeCaseId = caseId ?? "";
             LastAverageSpeedMBps = 0;
             LastReclaimedMB = 0;
             LastActualTestedMB = 0;
             LastCoveragePercent = 0;
+            LastGpuStress = null;
 
             if (threadCount < 1) threadCount = 1;
             bool isUnlimited = (mode == TestMode.Extreme || totalPasses <= 0);
@@ -353,6 +406,8 @@ namespace RamTestPro
 
                         string currentPattern = pattern;
                         int currentPass = pass;
+                        _activePass = currentPass;
+                        _activePattern = currentPattern;
                         FlightRecorder.UpdateRunState(caseId, actualMB, currentPass, currentPattern, Interlocked.Read(ref _totalErrors));
                         long errorsBefore = Interlocked.Read(ref _totalErrors);
                         Stopwatch patSw = Stopwatch.StartNew();
@@ -369,6 +424,25 @@ namespace RamTestPro
                                 if (currentPattern.StartsWith("Atomic Contention"))
                                 {
                                     RunAtomicContention(blk, ref sharedAtomicTarget, tid, ct);
+                                }
+                                else if (currentPattern.StartsWith("iGPU Shared-VRAM"))
+                                {
+                                    if (tid == 0)
+                                    {
+                                        int gpuMB = (int)Math.Min(32UL, Math.Max(8UL, actualMB / 64UL));
+                                        int gpuBursts = longSoak ? 6 : 3;
+                                        var gres = GpuSharedRamStressor.RunSharedRamDmaPass(gpuMB, (ulong)(pass * 97 + 13), gpuBursts, (va, exp, act) =>
+                                        {
+                                            RecordError(currentPattern + " [" + GpuSharedRamStressor.Probe().GpuName + "]", null, va, exp, act);
+                                        }, ct);
+                                        LastGpuStress = gres;
+                                        Interlocked.Add(ref _bytesProcessed, gres.BytesTransferred);
+                                    }
+                                    else
+                                    {
+                                        // Concurrent CPU IMC saturation alongside iGPU DMA bursts!
+                                        RunPatternOnBlock(blk, "AVX2 VMOVNTDQ Saturation (IMC)", (ulong)(pass * 131 + tid * 17), longSoak, ct);
+                                    }
                                 }
                                 else
                                 {
@@ -443,13 +517,26 @@ namespace RamTestPro
                                 UsingNativeCacheBypass = NativeMemoryOps.IsNativeAvailable
                             });
                         }
+
+                        if (EarlyStopErrorLimit > 0 && Interlocked.Read(ref _totalErrors) >= EarlyStopErrorLimit)
+                        {
+                            Log(string.Format("[Tự dừng thông minh] Đã thu đủ {0} mẫu lỗi (ngưỡng dừng sớm {1}) — chuyển thẳng sang bước kết luận sửa chữa!", Interlocked.Read(ref _totalErrors), EarlyStopErrorLimit));
+                            break;
+                        }
                     }
+                    if (EarlyStopErrorLimit > 0 && Interlocked.Read(ref _totalErrors) >= EarlyStopErrorLimit)
+                        break;
                 }
 
                 sw.Stop();
+                long finalErrs = Interlocked.Read(ref _totalErrors);
+                if (!ct.IsCancellationRequested && EnableSoundAlerts && finalErrs == 0 && !isUnlimited)
+                {
+                    Task.Run(() => { try { Console.Beep(1046, 120); Console.Beep(1318, 180); } catch { } });
+                }
                 Log(ct.IsCancellationRequested
                     ? "Bài test đã dừng theo yêu cầu."
-                    : string.Format("Hoàn thành trong {0:hh\\:mm\\:ss}. Tổng số lỗi: {1}.", sw.Elapsed, Interlocked.Read(ref _totalErrors)));
+                    : string.Format("Hoàn thành trong {0:hh\\:mm\\:ss}. Tổng số lỗi: {1}.", sw.Elapsed, finalErrs));
 
                 return !ct.IsCancellationRequested;
             }

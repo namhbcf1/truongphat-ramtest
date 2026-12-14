@@ -48,12 +48,16 @@ namespace RamTestPro
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         private delegate void HammerArrayDelegate(IntPtr ptrArray, ulong count, ulong iterations);
 
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate ulong MeasurePairCyclesDelegate(IntPtr addrA, IntPtr addrB, ulong iterations);
+
         private static CheckAvx2Delegate _checkAvx2;
         private static NtFill64Delegate _ntFill64;
         private static Avx2NtFillDelegate _avx2NtFill;
         private static FlushRangeDelegate _flushRange;
         private static HammerPairDelegate _hammerPair;
         private static HammerArrayDelegate _hammerArray;
+        private static MeasurePairCyclesDelegate _measurePairCycles;
         private static bool _initialized;
 
         public static bool IsNativeAvailable { get; private set; }
@@ -179,6 +183,34 @@ namespace RamTestPro
                     0xC3                                      // ret
                 };
 
+                // 6) MeasurePairCycles(rcx=addrA, rdx=addrB, r8=iterations): RDTSC + CLFLUSH + MFENCE row-conflict probe
+                byte[] codeMeasurePair = new byte[] {
+                    0x49, 0x89, 0xC9,                         // mov r9, rcx
+                    0x49, 0x89, 0xD2,                         // mov r10, rdx
+                    0x4D, 0x85, 0xC0,                         // test r8, r8
+                    0x74, 0x35,                               // jz +53
+                    0x0F, 0xAE, 0xF0,                         // mfence
+                    0x0F, 0x31,                               // rdtsc
+                    0x48, 0xC1, 0xE2, 0x20,                   // shl rdx, 32
+                    0x48, 0x09, 0xD0,                         // or rax, rdx
+                    0x49, 0x89, 0xC3,                         // mov r11, rax
+                    0x41, 0x8B, 0x01,                         // mov eax, [r9]
+                    0x41, 0x8B, 0x02,                         // mov eax, [r10]
+                    0x41, 0x0F, 0xAE, 0x39,                   // clflush [r9]
+                    0x41, 0x0F, 0xAE, 0x3A,                   // clflush [r10]
+                    0x0F, 0xAE, 0xF0,                         // mfence
+                    0x49, 0xFF, 0xC8,                         // dec r8
+                    0x75, 0xEA,                               // jnz -22
+                    0x0F, 0xAE, 0xF0,                         // mfence
+                    0x0F, 0x31,                               // rdtsc
+                    0x48, 0xC1, 0xE2, 0x20,                   // shl rdx, 32
+                    0x48, 0x09, 0xD0,                         // or rax, rdx
+                    0x4C, 0x29, 0xD8,                         // sub rax, r11
+                    0xC3,                                     // ret
+                    0x31, 0xC0,                               // xor eax, eax
+                    0xC3                                      // ret
+                };
+
                 IntPtr page = VirtualAlloc(IntPtr.Zero, (UIntPtr)4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
                 if (page == IntPtr.Zero)
                 {
@@ -193,6 +225,7 @@ namespace RamTestPro
                 IntPtr pFlush = IntPtr.Add(page, 384);
                 IntPtr pHammer2 = IntPtr.Add(page, 512);
                 IntPtr pHammerN = IntPtr.Add(page, 640);
+                IntPtr pMeas = IntPtr.Add(page, 768);
 
                 Marshal.Copy(codeAvx2Check, 0, pAvxCheck, codeAvx2Check.Length);
                 Marshal.Copy(codeFill64, 0, pFill64, codeFill64.Length);
@@ -200,6 +233,7 @@ namespace RamTestPro
                 Marshal.Copy(codeFlush, 0, pFlush, codeFlush.Length);
                 Marshal.Copy(codeHammerPair, 0, pHammer2, codeHammerPair.Length);
                 Marshal.Copy(codeHammerArray, 0, pHammerN, codeHammerArray.Length);
+                Marshal.Copy(codeMeasurePair, 0, pMeas, codeMeasurePair.Length);
 
                 uint oldProt;
                 if (!VirtualProtect(page, (UIntPtr)4096, PAGE_EXECUTE_READ, out oldProt))
@@ -215,6 +249,7 @@ namespace RamTestPro
                 _flushRange = (FlushRangeDelegate)Marshal.GetDelegateForFunctionPointer(pFlush, typeof(FlushRangeDelegate));
                 _hammerPair = (HammerPairDelegate)Marshal.GetDelegateForFunctionPointer(pHammer2, typeof(HammerPairDelegate));
                 _hammerArray = (HammerArrayDelegate)Marshal.GetDelegateForFunctionPointer(pHammerN, typeof(HammerArrayDelegate));
+                _measurePairCycles = (MeasurePairCyclesDelegate)Marshal.GetDelegateForFunctionPointer(pMeas, typeof(MeasurePairCyclesDelegate));
 
                 HasAvx2 = (_checkAvx2() == 1);
                 IsNativeAvailable = true;
@@ -267,6 +302,13 @@ namespace RamTestPro
             }
         }
 
+        public static ulong MeasurePairConflictCycles(IntPtr addrA, IntPtr addrB, ulong iterations)
+        {
+            if (IsNativeAvailable && _measurePairCycles != null)
+                return _measurePairCycles(addrA, addrB, iterations);
+            return 0;
+        }
+
         public static bool SelfTest()
         {
             if (!IsNativeAvailable) return false;
@@ -281,6 +323,9 @@ namespace RamTestPro
                 IntPtr[] agg = new IntPtr[8];
                 for (int i = 0; i < 8; i++) agg[i] = IntPtr.Add(buf, i * 4096);
                 HammerManyRows(agg, 100);
+                ulong cyc = MeasurePairConflictCycles(buf, IntPtr.Add(buf, 64), 32);
+                ulong cycZero = MeasurePairConflictCycles(buf, buf, 0);
+                if (cyc == 0 || cycZero != 0) return false;
                 unsafe
                 {
                     ulong* p = (ulong*)buf.ToPointer();

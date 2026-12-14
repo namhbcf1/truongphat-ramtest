@@ -1,7 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.IO.MemoryMappedFiles;
 using System.Management;
+using System.Net;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace RamTestPro
 {
@@ -68,7 +77,25 @@ namespace RamTestPro
             if (t != null) t.Dispose();
         }
 
-        public void Dispose() { Stop(); }
+        public static double FallbackBiosVdimmV = double.NaN;
+        private static readonly object _lhmLock = new object();
+        private static object _lhmComputer;
+        private static bool _lhmTriedInit;
+        private static bool _lhmAvailable;
+        private static bool _lhmInitFailed;
+        private static string _lhmError = "";
+
+        public static string SensorEngineDir
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"RamTestPro\SensorEngine"); }
+        }
+
+        public static bool IsSensorEngineDownloaded
+        {
+            get { return File.Exists(Path.Combine(SensorEngineDir, "LibreHardwareMonitorLib.dll")); }
+        }
+
+        public void Dispose() { Stop(); CloseEmbeddedLhm(); }
 
         private void Tick()
         {
@@ -88,13 +115,290 @@ namespace RamTestPro
         {
             var s = new ThermalSample { CpuTempC = double.NaN, RamTempC = double.NaN, VcoreV = double.NaN, VdimmV = double.NaN };
             source = "";
-            if (TryReadHwMonitor("root\\LibreHardwareMonitor", s)) { source = "LibreHardwareMonitor"; return s; }
-            if (TryReadHwMonitor("root\\OpenHardwareMonitor", s)) { source = "OpenHardwareMonitor"; return s; }
-            double t = ReadAcpiThermalZone();
-            if (!double.IsNaN(t)) { s.CpuTempC = t; source = "ACPI Thermal Zone (WMI)"; return s; }
-            t = ReadPerfThermalZone();
-            if (!double.IsNaN(t)) { s.CpuTempC = t; source = "Thermal Zone Perf Counter"; return s; }
+            bool gotLive = false;
+            if (TryReadHwMonitor("root\\LibreHardwareMonitor", s)) { source = "LibreHardwareMonitor WMI"; gotLive = true; }
+            else if (TryReadHwMonitor("root\\OpenHardwareMonitor", s)) { source = "OpenHardwareMonitor WMI"; gotLive = true; }
+            else if (TryReadHwInfoSharedMemory(s)) { source = "HWiNFO64 Shared Memory"; gotLive = true; }
+            else if (TryReadEmbeddedLhm(s)) { source = "SensorEngine (LibreHardwareMonitorLib)"; gotLive = true; }
+
+            if (!gotLive)
+            {
+                double t = ReadAcpiThermalZone();
+                if (!double.IsNaN(t)) { s.CpuTempC = t; source = "ACPI Thermal Zone (WMI)"; }
+                else
+                {
+                    t = ReadPerfThermalZone();
+                    if (!double.IsNaN(t)) { s.CpuTempC = t; source = "Thermal Zone Perf Counter"; }
+                }
+            }
+
+            if (double.IsNaN(s.VdimmV) && !double.IsNaN(FallbackBiosVdimmV) && FallbackBiosVdimmV >= 0.45)
+            {
+                s.VdimmV = FallbackBiosVdimmV;
+                if (!string.IsNullOrEmpty(source) && !source.Contains("SMBIOS"))
+                    source += " + BIOS VDIMM";
+            }
             return s;
+        }
+
+        [StructLayout(LayoutKind.Sequential, Pack = 1)]
+        private struct HWiNFO_SHM_HDR
+        {
+            public uint Signature; // 0x53695748 "HWiS"
+            public uint Version;
+            public uint Revision;
+            public long PollTime;
+            public uint OffsetOfSensorSection;
+            public uint SizeOfSensorElement;
+            public uint NumSensorElements;
+            public uint OffsetOfReadingSection;
+            public uint SizeOfReadingElement;
+            public uint NumReadingElements;
+        }
+
+        private static string ReadFixedAscii(MemoryMappedViewAccessor acc, long offset, int maxBytes)
+        {
+            byte[] b = new byte[maxBytes];
+            acc.ReadArray(offset, b, 0, maxBytes);
+            int zero = Array.IndexOf(b, (byte)0);
+            if (zero >= 0) return Encoding.ASCII.GetString(b, 0, zero).Trim();
+            return Encoding.ASCII.GetString(b).Trim();
+        }
+
+        private static bool TryReadHwInfoSharedMemory(ThermalSample s)
+        {
+            string[] names = { @"Global\HWiNFO_SENS_SM2", "HWiNFO_SENS_SM2" };
+            for (int n = 0; n < names.Length; n++)
+            {
+                try
+                {
+                    using (var mmf = MemoryMappedFile.OpenExisting(names[n], MemoryMappedFileRights.Read))
+                    using (var acc = mmf.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read))
+                    {
+                        HWiNFO_SHM_HDR hdr;
+                        acc.Read(0, out hdr);
+                        if (hdr.Signature != 0x53695748U || hdr.NumReadingElements == 0 || hdr.SizeOfReadingElement < 312) continue;
+
+                        uint maxElems = Math.Min(1024U, hdr.NumReadingElements);
+                        bool gotAny = false;
+                        for (uint i = 0; i < maxElems; i++)
+                        {
+                            long baseOff = (long)hdr.OffsetOfReadingSection + (long)i * hdr.SizeOfReadingElement;
+                            int rType = acc.ReadInt32(baseOff);
+                            // LabelOrig starts at +12 (128B), LabelUser at +140 (128B), Unit at +268 (16B), Value (double) at +284
+                            string label = (ReadFixedAscii(acc, baseOff + 140, 128) + " " + ReadFixedAscii(acc, baseOff + 12, 128)).ToUpperInvariant();
+                            double val = acc.ReadDouble(baseOff + 284);
+                            if (double.IsNaN(val) || double.IsInfinity(val)) continue;
+
+                            if (rType == 1) // SENSOR_TYPE_TEMP
+                            {
+                                if (label.Contains("DIMM") || label.Contains("SPD") || label.Contains("MEMORY") || label.Contains("DDR"))
+                                {
+                                    if (val > 5 && val < 120 && (double.IsNaN(s.RamTempC) || val > s.RamTempC)) { s.RamTempC = val; gotAny = true; }
+                                }
+                                else if (label.Contains("CPU PACKAGE") || label.Contains("TCTL") || label.Contains("CORE MAX") || label.Contains("IA CORES"))
+                                {
+                                    if (val > 5 && val < 130) { s.CpuTempC = val; gotAny = true; }
+                                }
+                            }
+                            else if (rType == 2) // SENSOR_TYPE_VOLT
+                            {
+                                if (label.Contains("VCORE") || label.Contains("CPU CORE") || label.Contains("CORE VID"))
+                                {
+                                    if (val > 0.2 && val < 2.5 && double.IsNaN(s.VcoreV)) { s.VcoreV = val; gotAny = true; }
+                                }
+                                else if (label.Contains("DRAM") || label.Contains("DIMM") || label.Contains("VDDQ") || label.Contains("VDD"))
+                                {
+                                    if (val > 0.5 && val < 2.5 && double.IsNaN(s.VdimmV)) { s.VdimmV = val; gotAny = true; }
+                                }
+                            }
+                        }
+                        if (gotAny) return true;
+                    }
+                }
+                catch { }
+            }
+            return false;
+        }
+
+        private static bool TryReadEmbeddedLhm(ThermalSample s)
+        {
+            lock (_lhmLock)
+            {
+                if (_lhmInitFailed) return false;
+                if (!IsSensorEngineDownloaded) return false;
+
+                try
+                {
+                    if (!_lhmTriedInit)
+                    {
+                        _lhmTriedInit = true;
+                        string dllPath = Path.Combine(SensorEngineDir, "LibreHardwareMonitorLib.dll");
+                        Assembly asm = Assembly.LoadFrom(dllPath);
+                        Type compType = asm.GetType("LibreHardwareMonitor.Hardware.Computer");
+                        if (compType == null) { _lhmInitFailed = true; return false; }
+                        _lhmComputer = Activator.CreateInstance(compType);
+                        Action<string, bool> setProp = (pn, pv) =>
+                        {
+                            PropertyInfo pi = compType.GetProperty(pn);
+                            if (pi != null && pi.CanWrite) pi.SetValue(_lhmComputer, pv, null);
+                        };
+                        setProp("IsCpuEnabled", true);
+                        setProp("IsMemoryEnabled", true);
+                        setProp("IsMotherboardEnabled", true);
+                        MethodInfo openMi = compType.GetMethod("Open");
+                        if (openMi != null) openMi.Invoke(_lhmComputer, null);
+                        _lhmAvailable = true;
+                    }
+                    if (!_lhmAvailable || _lhmComputer == null) return false;
+
+                    Type ct = _lhmComputer.GetType();
+                    object hwListObj = ct.GetProperty("Hardware").GetValue(_lhmComputer, null);
+                    var hwEnum = hwListObj as System.Collections.IEnumerable;
+                    if (hwEnum == null) return false;
+
+                    bool any = false;
+                    Action<object> scanHw = null;
+                    scanHw = hw =>
+                    {
+                        if (hw == null) return;
+                        Type ht = hw.GetType();
+                        MethodInfo upd = ht.GetMethod("Update");
+                        if (upd != null) upd.Invoke(hw, null);
+                        string hwTypeName = Convert.ToString(ht.GetProperty("HardwareType").GetValue(hw, null)).ToUpperInvariant();
+                        var sensors = ht.GetProperty("Sensors").GetValue(hw, null) as System.Collections.IEnumerable;
+                        if (sensors != null)
+                        {
+                            foreach (object sen in sensors)
+                            {
+                                Type st = sen.GetType();
+                                string sType = Convert.ToString(st.GetProperty("SensorType").GetValue(sen, null));
+                                string sName = (Convert.ToString(st.GetProperty("Name").GetValue(sen, null)) ?? "").ToUpperInvariant();
+                                object valObj = st.GetProperty("Value").GetValue(sen, null);
+                                if (valObj == null) continue;
+                                double val = Convert.ToDouble(valObj);
+                                if (sType == "Temperature")
+                                {
+                                    if (hwTypeName.Contains("MEMORY") || sName.Contains("DIMM") || sName.Contains("SPD") || sName.Contains("MEMORY"))
+                                    {
+                                        if (val > 5 && val < 120 && (double.IsNaN(s.RamTempC) || val > s.RamTempC)) { s.RamTempC = val; any = true; }
+                                    }
+                                    else if (hwTypeName.Contains("CPU") && (sName.Contains("PACKAGE") || sName.Contains("TCTL") || double.IsNaN(s.CpuTempC)))
+                                    {
+                                        if (val > 5 && val < 130) { s.CpuTempC = val; any = true; }
+                                    }
+                                }
+                                else if (sType == "Voltage")
+                                {
+                                    if ((hwTypeName.Contains("CPU") || hwTypeName.Contains("SUPERIO")) && (sName.Contains("VCORE") || sName.Contains("CPU CORE") || sName.Contains("CORE VID")))
+                                    {
+                                        if (double.IsNaN(s.VcoreV) && val > 0.2 && val < 2.5) { s.VcoreV = val; any = true; }
+                                    }
+                                    else if (sName.Contains("DRAM") || sName.Contains("DIMM") || sName.Contains("VDDQ") || sName.Contains("VDD"))
+                                    {
+                                        if (double.IsNaN(s.VdimmV) && val > 0.5 && val < 2.5) { s.VdimmV = val; any = true; }
+                                    }
+                                }
+                            }
+                        }
+                        var subs = ht.GetProperty("SubHardware").GetValue(hw, null) as System.Collections.IEnumerable;
+                        if (subs != null) foreach (object sh in subs) scanHw(sh);
+                    };
+
+                    foreach (object hw in hwEnum) scanHw(hw);
+                    return any && (!double.IsNaN(s.CpuTempC) || !double.IsNaN(s.RamTempC));
+                }
+                catch (Exception ex)
+                {
+                    _lhmError = ex.Message;
+                    _lhmInitFailed = true;
+                    return false;
+                }
+            }
+        }
+
+        public static void CloseEmbeddedLhm()
+        {
+            lock (_lhmLock)
+            {
+                try
+                {
+                    if (_lhmComputer != null)
+                    {
+                        MethodInfo closeMi = _lhmComputer.GetType().GetMethod("Close");
+                        if (closeMi != null) closeMi.Invoke(_lhmComputer, null);
+                    }
+                }
+                catch { }
+                _lhmComputer = null;
+            }
+        }
+
+        public static async Task<string> InstallAndEnableSensorEngineAsync(Action<string> onProgress)
+        {
+            return await Task.Run(() =>
+            {
+                try
+                {
+                    try { ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; } catch { }
+                    Directory.CreateDirectory(SensorEngineDir);
+                    if (!IsSensorEngineDownloaded)
+                    {
+                        if (onProgress != null) onProgress("⏳ Đang tìm bản LibreHardwareMonitor mới nhất từ GitHub...");
+                        var req = (HttpWebRequest)WebRequest.Create("https://api.github.com/repos/LibreHardwareMonitor/LibreHardwareMonitor/releases/latest");
+                        req.UserAgent = "RamTestPro/" + Updater.CurrentVersion;
+                        req.Timeout = 12000;
+                        string json;
+                        using (var resp = (HttpWebResponse)req.GetResponse())
+                        using (var sr = new StreamReader(resp.GetResponseStream()))
+                            json = sr.ReadToEnd();
+
+                        var m = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+\\.zip)\"", RegexOptions.IgnoreCase);
+                        if (!m.Success)
+                            return "Không tìm thấy gói .zip phát hành của LibreHardwareMonitor trên GitHub.";
+
+                        string zipUrl = m.Groups[1].Value;
+                        string tmpZip = Path.Combine(Path.GetTempPath(), "lhm_" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".zip");
+                        if (onProgress != null) onProgress("⏳ Đang tải SensorEngine (~5 MB) về máy...");
+                        using (var wc = new WebClient())
+                        {
+                            wc.Headers.Add("User-Agent", "RamTestPro/" + Updater.CurrentVersion);
+                            wc.DownloadFile(zipUrl, tmpZip);
+                        }
+
+                        if (onProgress != null) onProgress("⏳ Đang giải nén LibreHardwareMonitorLib.dll...");
+                        using (var arc = ZipFile.OpenRead(tmpZip))
+                        {
+                            foreach (var ent in arc.Entries)
+                            {
+                                string nm = ent.Name;
+                                if (nm.Equals("LibreHardwareMonitorLib.dll", StringComparison.OrdinalIgnoreCase)
+                                    || nm.Equals("HidSharp.dll", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    ent.ExtractToFile(Path.Combine(SensorEngineDir, nm), true);
+                                }
+                            }
+                        }
+                        try { File.Delete(tmpZip); } catch { }
+                    }
+
+                    lock (_lhmLock) { _lhmInitFailed = false; _lhmTriedInit = false; _lhmAvailable = false; }
+                    string src;
+                    var smp = ReadOnce(out src);
+                    if (!double.IsNaN(smp.RamTempC) || !double.IsNaN(smp.CpuTempC))
+                        return string.Format("✓ Đã kích hoạt SensorEngine! Nguồn: {0} | CPU: {1} | RAM: {2}",
+                            src,
+                            double.IsNaN(smp.CpuTempC) ? "--" : string.Format("{0:0.0}°C", smp.CpuTempC),
+                            double.IsNaN(smp.RamTempC) ? "N/A (HVCI hoặc không có chip TSOD)" : string.Format("{0:0.0}°C", smp.RamTempC));
+                    if (!string.IsNullOrEmpty(_lhmError))
+                        return "⚠ Đã tải SensorEngine nhưng Windows Kernel Isolation (HVCI) chặn driver đọc nhiệt trực tiếp: " + _lhmError + "\nMẹo: Tạm tắt Memory Integrity hoặc mở HWiNFO64.";
+                    return "✓ Đã nạp SensorEngine vào " + SensorEngineDir;
+                }
+                catch (Exception ex)
+                {
+                    return "Không cài được SensorEngine: " + ex.Message;
+                }
+            });
         }
 
         private static bool TryReadHwMonitor(string ns, ThermalSample s)

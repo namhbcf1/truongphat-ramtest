@@ -430,7 +430,24 @@ namespace RamTestPro
             sb.AppendLine("    if ($curExe -and (Test-Path $curExe)) { Copy-Item -Path $curExe -Destination ($data + '\\RamTestPro\\RamTestPro.exe') -Force }");
             sb.AppendLine("  }");
             sb.AppendLine();
-            sb.AppendLine("  # 5. Write Legacy BIOS MBR boot sector if bootsect.exe is bundled in ISO, ADK, or PATH");
+            sb.AppendLine("  # 5. Configure 3-second Dual-Boot Menu (WinPE 98% + Microsoft Bare-Metal Memory Diagnostic 99.9%)");
+            sb.AppendLine("  if ((Test-Path 'C:\\Windows\\Boot\\EFI\\memtest.efi') -and (-not (Test-Path ($boot + '\\EFI\\Microsoft\\Boot\\memtest.efi')))) {");
+            sb.AppendLine("    Copy-Item 'C:\\Windows\\Boot\\EFI\\memtest.efi' ($boot + '\\EFI\\Microsoft\\Boot\\memtest.efi') -Force -ErrorAction SilentlyContinue");
+            sb.AppendLine("  }");
+            sb.AppendLine("  if ((Test-Path 'C:\\Windows\\Boot\\PCAT\\memtest.exe') -and (-not (Test-Path ($boot + '\\boot\\memtest.exe')))) {");
+            sb.AppendLine("    Copy-Item 'C:\\Windows\\Boot\\PCAT\\memtest.exe' ($boot + '\\boot\\memtest.exe') -Force -ErrorAction SilentlyContinue");
+            sb.AppendLine("  }");
+            sb.AppendLine("  foreach ($bcdStore in @($boot + '\\EFI\\Microsoft\\Boot\\BCD', $boot + '\\boot\\bcd')) {");
+            sb.AppendLine("    if (Test-Path $bcdStore) {");
+            sb.AppendLine("      & bcdedit.exe /store $bcdStore /set '{default}' description 'RamTest Pro WinPE (23 bai AVX2 + Chip C1-C8 + Web QR)' | Out-Null");
+            sb.AppendLine("      & bcdedit.exe /store $bcdStore /set '{memdiag}' description 'Bare-Metal UEFI RAM Test (Quet 99.9% vung Kernel)' | Out-Null");
+            sb.AppendLine("      & bcdedit.exe /store $bcdStore /displayorder '{memdiag}' /addlast | Out-Null");
+            sb.AppendLine("      & bcdedit.exe /store $bcdStore /set '{bootmgr}' displaybootmenu yes | Out-Null");
+            sb.AppendLine("      & bcdedit.exe /store $bcdStore /timeout 3 | Out-Null");
+            sb.AppendLine("    }");
+            sb.AppendLine("  }");
+            sb.AppendLine();
+            sb.AppendLine("  # 6. Write Legacy BIOS MBR boot sector if bootsect.exe is bundled in ISO, ADK, or PATH");
             sb.AppendLine("  $bsCandidates = @($src + '\\boot\\bootsect.exe', 'C:\\Program Files (x86)\\Windows Kits\\10\\Assessment and Deployment Kit\\Deployment Tools\\amd64\\BCDBoot\\bootsect.exe')");
             sb.AppendLine("  $bsCmd = Get-Command bootsect.exe -ErrorAction SilentlyContinue");
             sb.AppendLine("  if ($bsCmd) { $bsCandidates += $bsCmd.Source }");
@@ -855,6 +872,65 @@ namespace RamTestPro
             foreach (var c in r.Checks)
                 if (!c.Passed && !c.IsWarningOnly) r.AllPassed = false;
             return r;
+        }
+
+        public static async Task<string> InstallMemtest86PlusUefiToUsbAsync(string usbDriveRoot, Action<string> onStatus)
+        {
+            return await Task.Run(() =>
+            {
+                if (string.IsNullOrEmpty(usbDriveRoot) || !Directory.Exists(usbDriveRoot))
+                    throw new Exception("Ổ USB không hợp lệ.");
+
+                try { ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; } catch { }
+                if (onStatus != null) onStatus("⏳ Đang tìm bản phát hành Memtest86+ v7 (GPLv2) từ GitHub...");
+                var req = (HttpWebRequest)WebRequest.Create("https://api.github.com/repos/memtest86plus/memtest86plus/releases/latest");
+                req.UserAgent = "RamTestPro/" + Updater.CurrentVersion;
+                req.Timeout = 12000;
+                string json;
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                using (var sr = new StreamReader(resp.GetResponseStream()))
+                    json = sr.ReadToEnd();
+
+                var m = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+win64\\.zip|[^\"]+\\.efi\\.zip|[^\"]+\\.grub\\.iso\\.zip)\"", RegexOptions.IgnoreCase);
+                if (!m.Success) m = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+\\.zip)\"", RegexOptions.IgnoreCase);
+                if (!m.Success) throw new Exception("Không tìm thấy gói Memtest86+ .zip trên GitHub Releases.");
+
+                string zipUrl = m.Groups[1].Value;
+                string tmpZip = Path.Combine(Path.GetTempPath(), "mt86plus_" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".zip");
+                string tmpEx = Path.Combine(Path.GetTempPath(), "mt86_ex_" + Guid.NewGuid().ToString("N").Substring(0, 6));
+                try
+                {
+                    if (onStatus != null) onStatus("⏳ Đang tải " + Path.GetFileName(zipUrl) + "...");
+                    using (var wc = new WebClient())
+                    {
+                        wc.Headers.Add("User-Agent", "RamTestPro/" + Updater.CurrentVersion);
+                        wc.DownloadFile(zipUrl, tmpZip);
+                    }
+                    Directory.CreateDirectory(tmpEx);
+                    System.IO.Compression.ZipFile.ExtractToDirectory(tmpZip, tmpEx);
+
+                    string destDir = Path.Combine(usbDriveRoot, @"EFI\MemTest86Plus");
+                    Directory.CreateDirectory(destDir);
+                    int copied = 0;
+                    foreach (string f in Directory.GetFiles(tmpEx, "*.*", SearchOption.AllDirectories))
+                    {
+                        string ext = Path.GetExtension(f).ToLowerInvariant();
+                        if (ext == ".efi" || ext == ".bin" || ext == ".iso")
+                        {
+                            string targetName = ext == ".efi" ? "memtest64.efi" : Path.GetFileName(f);
+                            File.Copy(f, Path.Combine(destDir, targetName), true);
+                            copied++;
+                        }
+                    }
+                    if (copied == 0) throw new Exception("Gói tải về không chứa file .efi / .bin.");
+                    return "✓ Đã nhúng Memtest86+ (GPLv2) vào " + destDir + " — chọn từ BIOS UEFI Shell / One-Time Boot hoặc Ventoy để quét 99.9% RAM!";
+                }
+                finally
+                {
+                    try { if (File.Exists(tmpZip)) File.Delete(tmpZip); } catch { }
+                    try { if (Directory.Exists(tmpEx)) Directory.Delete(tmpEx, true); } catch { }
+                }
+            });
         }
 
         /// <summary>

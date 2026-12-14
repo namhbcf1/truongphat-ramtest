@@ -124,6 +124,22 @@ jobs:
           move /y "%WORK%\boot_opt.wim" "%WORK%\media\sources\boot.wim" || exit /b 1
           xcopy /e /i /y "%KIT%\RamTestPro" "%WORK%\media\RamTestPro" || exit /b 1
           if exist "%ADK%\Deployment Tools\amd64\BCDBoot\bootsect.exe" copy /y "%ADK%\Deployment Tools\amd64\BCDBoot\bootsect.exe" "%WORK%\media\boot\bootsect.exe"
+          if exist "%WINDIR%\Boot\EFI\memtest.efi" if not exist "%WORK%\media\EFI\Microsoft\Boot\memtest.efi" copy /y "%WINDIR%\Boot\EFI\memtest.efi" "%WORK%\media\EFI\Microsoft\Boot\memtest.efi"
+          if exist "%WINDIR%\Boot\PCAT\memtest.exe" if not exist "%WORK%\media\boot\memtest.exe" copy /y "%WINDIR%\Boot\PCAT\memtest.exe" "%WORK%\media\boot\memtest.exe"
+          if exist "%WORK%\media\EFI\Microsoft\Boot\BCD" (
+            bcdedit /store "%WORK%\media\EFI\Microsoft\Boot\BCD" /set {default} description "RamTest Pro WinPE (23 bai AVX2 + Chip C1-C8 + Web QR)"
+            bcdedit /store "%WORK%\media\EFI\Microsoft\Boot\BCD" /set {memdiag} description "Bare-Metal UEFI RAM Test (Quet 99.9%% vung Kernel)"
+            bcdedit /store "%WORK%\media\EFI\Microsoft\Boot\BCD" /displayorder {memdiag} /addlast
+            bcdedit /store "%WORK%\media\EFI\Microsoft\Boot\BCD" /set {bootmgr} displaybootmenu yes
+            bcdedit /store "%WORK%\media\EFI\Microsoft\Boot\BCD" /timeout 3
+          )
+          if exist "%WORK%\media\boot\bcd" (
+            bcdedit /store "%WORK%\media\boot\bcd" /set {default} description "RamTest Pro WinPE (23 bai AVX2 + Chip C1-C8 + Web QR)"
+            bcdedit /store "%WORK%\media\boot\bcd" /set {memdiag} description "Bare-Metal RAM Test (Quet 99.9%% vung Kernel)"
+            bcdedit /store "%WORK%\media\boot\bcd" /displayorder {memdiag} /addlast
+            bcdedit /store "%WORK%\media\boot\bcd" /set {bootmgr} displaybootmenu yes
+            bcdedit /store "%WORK%\media\boot\bcd" /timeout 3
+          )
           copy /y "%ADK%\Deployment Tools\amd64\Oscdimg\etfsboot.com" "%WORK%\etfsboot.com" || exit /b 1
           if exist "%ADK%\Deployment Tools\amd64\Oscdimg\efisys_noprompt.bin" (copy /y "%ADK%\Deployment Tools\amd64\Oscdimg\efisys_noprompt.bin" "%WORK%\efisys.bin") else (copy /y "%ADK%\Deployment Tools\amd64\Oscdimg\efisys.bin" "%WORK%\efisys.bin")
           "%ADK%\Deployment Tools\amd64\Oscdimg\oscdimg.exe" -m -o -u2 -udfver102 -bootdata:2#p0,e,b%WORK%\etfsboot.com#pEF,e,b%WORK%\efisys.bin "%WORK%\media" "%REPO%\dist\RamTestPro_WinPE.iso" || exit /b 1

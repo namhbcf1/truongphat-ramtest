@@ -19,12 +19,26 @@ namespace RamTestPro
         public string Lanes;
     }
 
+    public class InterruptedSessionRecovery
+    {
+        public bool HasRecovery;
+        public string SummaryMessage = "";
+        public string CaseId = "";
+        public ulong TestedMB;
+        public int LastPass = 1;
+        public string LastPattern = "";
+        public List<RamErrorRecord> Errors = new List<RamErrorRecord>();
+        public List<ulong> FaultyPfns = new List<ulong>();
+    }
+
     /// <summary>
-    /// Black-box BSOD Flight Recorder + Before/After Test History Manager.
+    /// Black-box BSOD Flight Recorder + Instant Fault Checkpoint (WriteThrough) + History Manager.
     /// Automatically uses portable folder beside .exe in WinPE environments.
     /// </summary>
     public static class FlightRecorder
     {
+        private static readonly object _checkpointLock = new object();
+
         private static string DataDir
         {
             get
@@ -38,6 +52,7 @@ namespace RamTestPro
         }
 
         private static string FlightPath { get { return Path.Combine(DataDir, "flightbox.txt"); } }
+        private static string FaultCheckpointPath { get { return Path.Combine(DataDir, "flightbox_faults.tsv"); } }
         private static string HistoryPath { get { return Path.Combine(DataDir, "history.tsv"); } }
 
         public static void MarkRunStart(string caseId, ulong testedMB, int pass, string pattern)
@@ -62,32 +77,144 @@ namespace RamTestPro
             catch { }
         }
 
+        public static void SaveInstantFaultCheckpoint(
+            string caseId,
+            ulong testedMB,
+            int pass,
+            string pattern,
+            long totalErrors,
+            IReadOnlyList<RamErrorRecord> errors,
+            IEnumerable<ulong> pfns)
+        {
+            lock (_checkpointLock)
+            {
+                try
+                {
+                    var sb = new StringBuilder();
+                    sb.AppendFormat(System.Globalization.CultureInfo.InvariantCulture,
+                        "META\t{0}\t{1}\t{2}\t{3}\t{4}\r\n",
+                        (caseId ?? "").Replace("\t", " "), testedMB, pass, (pattern ?? "").Replace("\t", " "), totalErrors);
+
+                    if (pfns != null)
+                    {
+                        var pfnHex = new List<string>();
+                        foreach (ulong p in pfns)
+                        {
+                            if (pfnHex.Count >= 256) break;
+                            pfnHex.Add("0x" + p.ToString("X"));
+                        }
+                        if (pfnHex.Count > 0) sb.AppendLine("PFNS\t" + string.Join(",", pfnHex));
+                    }
+
+                    if (errors != null)
+                    {
+                        int n = Math.Min(32, errors.Count);
+                        for (int i = 0; i < n; i++)
+                        {
+                            var e = errors[i];
+                            if (e == null) continue;
+                            sb.AppendFormat(System.Globalization.CultureInfo.InvariantCulture,
+                                "ERR\t{0:o}\t{1}\t0x{2:X}\t0x{3:X}\t{4}\t0x{5:X}\t0x{6:X}\r\n",
+                                e.Timestamp, (e.PatternName ?? "").Replace("\t", " "),
+                                e.VirtualAddress, e.PhysicalAddress, e.HasPhysicalAddress ? 1 : 0, e.Expected, e.Actual);
+                        }
+                    }
+
+                    byte[] bytes = Encoding.UTF8.GetBytes(sb.ToString());
+                    using (var fs = new FileStream(FaultCheckpointPath, FileMode.Create, FileAccess.Write, FileShare.Read, 4096, FileOptions.WriteThrough))
+                    {
+                        fs.Write(bytes, 0, bytes.Length);
+                        fs.Flush(true);
+                    }
+                }
+                catch { }
+            }
+        }
+
         public static void MarkCleanExit()
         {
             try
             {
                 if (File.Exists(FlightPath)) File.Delete(FlightPath);
+                if (File.Exists(FaultCheckpointPath)) File.Delete(FaultCheckpointPath);
             }
             catch { }
         }
 
-        /// <summary>
-        /// Checks if previous run ended unexpectedly (BSOD / hard reboot) and reads Windows EventLog BugCheck / Kernel-Power.
-        /// </summary>
-        public static string CheckPreviousCrashOrBsod()
+        public static InterruptedSessionRecovery RecoverInterruptedSession()
         {
+            var rec = new InterruptedSessionRecovery();
             try
             {
-                if (!File.Exists(FlightPath)) return null;
-                string txt = File.ReadAllText(FlightPath, Encoding.UTF8);
-                File.Delete(FlightPath);
-                if (!txt.Contains("CLEAN=0")) return null;
+                bool hasFlight = File.Exists(FlightPath);
+                bool hasFaults = File.Exists(FaultCheckpointPath);
+                if (!hasFlight && !hasFaults) return rec;
 
-                string pat = Extract(txt, "PATTERN");
-                string pass = Extract(txt, "PASS");
-                string mb = Extract(txt, "MB");
+                string txt = hasFlight ? File.ReadAllText(FlightPath, Encoding.UTF8) : "";
+                if (hasFlight) File.Delete(FlightPath);
+                if (hasFlight && !txt.Contains("CLEAN=0") && !hasFaults) return rec;
+
+                rec.HasRecovery = true;
+                rec.CaseId = Extract(txt, "CASE");
+                ulong.TryParse(Extract(txt, "MB"), out rec.TestedMB);
+                int.TryParse(Extract(txt, "PASS"), out rec.LastPass);
+                rec.LastPattern = Extract(txt, "PATTERN");
+
+                if (hasFaults)
+                {
+                    try
+                    {
+                        var lines = File.ReadAllLines(FaultCheckpointPath, Encoding.UTF8);
+                        File.Delete(FaultCheckpointPath);
+                        foreach (string ln in lines)
+                        {
+                            if (string.IsNullOrWhiteSpace(ln)) continue;
+                            string[] cols = ln.Split('\t');
+                            if (cols[0] == "META" && cols.Length >= 5)
+                            {
+                                if (string.IsNullOrEmpty(rec.CaseId)) rec.CaseId = cols[1];
+                                ulong mb2; if (rec.TestedMB == 0 && ulong.TryParse(cols[2], out mb2)) rec.TestedMB = mb2;
+                                int p2; if (rec.LastPass == 0 && int.TryParse(cols[3], out p2)) rec.LastPass = p2;
+                                if (string.IsNullOrEmpty(rec.LastPattern)) rec.LastPattern = cols[4];
+                            }
+                            else if (cols[0] == "PFNS" && cols.Length >= 2)
+                            {
+                                foreach (string hx in cols[1].Split(','))
+                                {
+                                    string t = hx.Trim().Replace("0x", "");
+                                    ulong pfnAddr;
+                                    if (ulong.TryParse(t, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out pfnAddr))
+                                        rec.FaultyPfns.Add(pfnAddr);
+                                }
+                            }
+                            else if (cols[0] == "ERR" && cols.Length >= 8)
+                            {
+                                DateTime ts;
+                                if (!DateTime.TryParse(cols[1], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out ts))
+                                    ts = DateTime.Now;
+                                ulong va = 0, pa = 0, exp = 0, act = 0;
+                                ulong.TryParse(cols[3].Replace("0x", ""), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out va);
+                                ulong.TryParse(cols[4].Replace("0x", ""), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out pa);
+                                bool hasP = cols[5] == "1";
+                                ulong.TryParse(cols[6].Replace("0x", ""), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out exp);
+                                ulong.TryParse(cols[7].Replace("0x", ""), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out act);
+                                rec.Errors.Add(new RamErrorRecord
+                                {
+                                    Timestamp = ts,
+                                    PatternName = cols[2] + " [Phục hồi BSOD]",
+                                    VirtualAddress = va,
+                                    PhysicalAddress = pa,
+                                    HasPhysicalAddress = hasP,
+                                    Expected = exp,
+                                    Actual = act
+                                });
+                            }
+                        }
+                    }
+                    catch { }
+                }
+
                 string bugCheck = "";
-
                 if (!HardwareInfo.DetectWinPe())
                 {
                     try
@@ -107,20 +234,30 @@ namespace RamTestPro
                                     break;
                                 }
                                 if (eid == 41 && e.Source.IndexOf("Kernel-Power", StringComparison.OrdinalIgnoreCase) >= 0)
-                                {
-                                    bugCheck = " • Kernel-Power 41 (Sập nguồn/BSOD)";
-                                }
+                                    bugCheck = " • Kernel-Power 41 (Sập nguồn/Treo cứng)";
                             }
                         }
                     }
                     catch { }
                 }
 
-                string msg = string.Format("Phát hiện lần test trước dừng đột ngột (nghi BSOD/Reset) tại bài '{0}', vòng {1} ({2} MB){3}.", pat, pass, mb, bugCheck);
-                DiagnosticsReporter.ReportAsync("bsod_recovery", msg);
-                return msg;
+                rec.SummaryMessage = string.Format(
+                    "Phát hiện lần test trước dừng đột ngột (BSOD/Treo cứng) tại bài '{0}', vòng {1} ({2} MB){3}.{4}",
+                    rec.LastPattern, rec.LastPass, rec.TestedMB, bugCheck,
+                    rec.Errors.Count > 0 ? string.Format("\n✓ Đã khôi phục {0} mẫu lỗi & {1} trang PFN từ Hộp đen tức thời!", rec.Errors.Count, rec.FaultyPfns.Count) : "");
+                DiagnosticsReporter.ReportAsync("bsod_recovery", rec.SummaryMessage);
             }
-            catch { return null; }
+            catch { }
+            return rec;
+        }
+
+        /// <summary>
+        /// Checks if previous run ended unexpectedly (BSOD / hard reboot) and reads Windows EventLog BugCheck / Kernel-Power.
+        /// </summary>
+        public static string CheckPreviousCrashOrBsod()
+        {
+            var r = RecoverInterruptedSession();
+            return r.HasRecovery ? r.SummaryMessage : null;
         }
 
         private static string Extract(string text, string key)

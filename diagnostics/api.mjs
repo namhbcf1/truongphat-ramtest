@@ -4,6 +4,36 @@ const CODES = new Set([
   'smbios_error', 'update_check', 'update_download', 'update_apply', 'test'
 ]);
 const STATES = new Set(['open', 'working', 'fixed']);
+const REPAIR_STATES = {
+  open: 'Chờ kiểm tra / Mới',
+  chip_replaced: 'Đã thay chip nhớ',
+  pfn_locked: 'Đã khóa PFN Onboard',
+  spd_flashed: 'Đã nạp lại SPD',
+  cleaned_xmp: 'Đã vệ sinh / Hạ XMP',
+  warranty_done: 'Hoàn tất · Bảo hành OK'
+};
+
+async function sha256Hex(str) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+  return [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function genEditToken() {
+  const b = new Uint8Array(12);
+  crypto.getRandomValues(b);
+  return [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
+let _extraTablesOk = false;
+async function ensureExtraTables(db) {
+  if (_extraTablesOk) return;
+  try {
+    await db.prepare('CREATE TABLE IF NOT EXISTS report_meta (share_code TEXT PRIMARY KEY, token_hash TEXT NOT NULL, repair_state TEXT NOT NULL DEFAULT \'open\', tech_note TEXT NOT NULL DEFAULT \'\', updated_at INTEGER DEFAULT (unixepoch()))').run();
+    await db.prepare('CREATE TABLE IF NOT EXISTS stick_history (sn TEXT NOT NULL, share_code TEXT NOT NULL, part TEXT NOT NULL DEFAULT \'\', mfg TEXT NOT NULL DEFAULT \'\', model TEXT NOT NULL DEFAULT \'\', total_errors INTEGER NOT NULL DEFAULT 0, bad_chips TEXT NOT NULL DEFAULT \'\', created_at INTEGER DEFAULT (unixepoch()), PRIMARY KEY(sn, share_code))').run();
+    await db.prepare('CREATE INDEX IF NOT EXISTS idx_stick_sn ON stick_history(sn)').run();
+    _extraTablesOk = true;
+  } catch {}
+}
 
 const HEADERS = {
   'Cache-Control': 'no-store',
@@ -223,7 +253,7 @@ function makeQrSvg(text, pixelSize = 104) {
   return `<svg width="${pixelSize}" height="${pixelSize}" viewBox="0 0 ${full} ${full}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><rect width="${full}" height="${full}" rx="2" fill="#fff"/><path fill="#0f172a" d="${path}"/></svg>`;
 }
 
-function renderPublicReportPage(row, relatedRuns = [], baseOrigin = 'https://ramtestpro-reports.bangachieu2.workers.dev') {
+function renderPublicReportPage(row, relatedRuns = [], baseOrigin = 'https://ramtestpro-reports.bangachieu2.workers.dev', meta = null, serialHist = []) {
   let p = {};
   try { p = JSON.parse(row.payload_json || '{}'); } catch {}
   const lanes = Array.isArray(p.lane_errors) && p.lane_errors.length === 8 ? p.lane_errors : [0,0,0,0,0,0,0,0];
@@ -313,10 +343,32 @@ function renderPublicReportPage(row, relatedRuns = [], baseOrigin = 'https://ram
   }
 
   const sticksHtml = sticks.length
-    ? `<table><tr><th>Khe</th><th>Bank</th><th>Dung lượng</th><th>Loại</th><th>Tốc độ</th><th>Hãng</th><th>Mã linh kiện (Part)</th><th>Width</th><th>ECC</th></tr>${sticks
-        .map(s => `<tr><td>${esc(s.slot)}</td><td>${esc(s.bank || '')}</td><td>${esc(s.mb)} MB</td><td>${esc(s.type)}</td><td>${esc(s.speed)} MT/s</td><td>${esc(s.mfg)}</td><td><code>${esc(s.part)}</code></td><td>${s.dw ? s.dw + '/' + s.tw + 'b' : '--'}</td><td>${s.ecc ? 'Có' : 'Không'}</td></tr>`)
+    ? `<table><tr><th>Khe</th><th>Bank</th><th>Dung lượng</th><th>Loại</th><th>Tốc độ</th><th>Hãng</th><th>Mã linh kiện (Part)</th><th>Serial</th><th>Width / Áp</th><th>ECC</th></tr>${sticks
+        .map(s => `<tr><td>${esc(s.slot)}</td><td>${esc(s.bank || '')}</td><td>${esc(s.mb)} MB</td><td>${esc(s.type)}${s.onboard ? ' (Onboard)' : ''}</td><td>${esc(s.speed)} MT/s</td><td>${esc(s.mfg)}</td><td><code>${esc(s.part)}</code></td><td><code>${esc(s.sn || '--')}</code></td><td>${s.dw ? s.dw + '/' + s.tw + 'b' : '--'}${s.volt_mv ? ' · ' + (s.volt_mv / 1000).toFixed(2) + 'V' : ''}</td><td>${s.ecc ? 'Có' : 'Không'}</td></tr>`)
         .join('')}</table>`
     : '<p class="muted">Không đọc được bảng SMBIOS Type 17.</p>';
+
+  const rStateKey = (meta && meta.repair_state) ? meta.repair_state : (p.repair_state || 'open');
+  const rStateLabel = REPAIR_STATES[rStateKey] || REPAIR_STATES.open;
+  const rNoteTxt = (meta && meta.tech_note) ? meta.tech_note : (p.tech_note || '');
+  const repairMetaHtml = `<div style="margin-top:8px;padding:8px 12px;border-radius:8px;background:rgba(15,23,42,.8);border:1px solid #243554;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+    <span class="pill ${rStateKey === 'warranty_done' || rStateKey === 'chip_replaced' || rStateKey === 'pfn_locked' ? 'ok' : 'warn'}" id="repBadge">🛠️ ${esc(rStateLabel)}</span>
+    <span id="repNote" class="muted">${rNoteTxt ? esc(rNoteTxt) : 'Chưa có ghi chú kỹ thuật viên.'}</span>
+    <span id="repEditBox" style="margin-left:auto;display:none;gap:6px;align-items:center;flex-wrap:wrap" class="actions">
+      <select id="selRepState" style="background:#0f172a;color:#f1f5f9;border:1px solid #334155;padding:4px 8px;border-radius:6px;font-size:12px">
+        ${Object.entries(REPAIR_STATES).map(([k, v]) => `<option value="${k}"${k === rStateKey ? ' selected' : ''}>${esc(v)}</option>`).join('')}
+      </select>
+      <input id="inpRepNote" value="${esc(rNoteTxt)}" placeholder="Ghi chú sửa chữa / tem BH..." style="background:#0f172a;color:#f1f5f9;border:1px solid #334155;padding:4px 8px;border-radius:6px;font-size:12px;width:190px">
+      <button class="btn sec" style="padding:4px 10px;font-size:12px" onclick="saveRepairMeta()">💾 Lưu</button>
+    </span>
+  </div>`;
+
+  const serialHistHtml = Array.isArray(serialHist) && serialHist.length > 0
+    ? `<div class="card"><h2>🔁 Lịch sử thanh RAM theo Serial Number (Phát hiện tái bảo hành / Đổi máy)</h2>
+      <div class="tbl-wrap"><table><tr><th>Serial Number</th><th>Mã phiếu</th><th>Thời gian</th><th>Máy</th><th>Chip lỗi</th><th>Tổng lỗi</th></tr>${serialHist
+        .map(h => `<tr><td><code>${esc(h.sn)}</code></td><td><a href="/r/${esc(h.share_code)}">${esc(h.share_code)}</a></td><td>${new Date(h.created_at * 1000).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</td><td>${esc(h.model)}</td><td><b>${esc(h.bad_chips || 'OK')}</b></td><td class="${h.total_errors > 0 ? 'err' : 'ok'}">${h.total_errors}</td></tr>`)
+        .join('')}</table></div></div>`
+    : '';
 
   const spdDumpHtml = spdDump
     ? `<h3 style="color:#7dd3fc;margin:14px 0 6px;font-size:14px">Phân tích chuyên sâu file Dump SPD (<code>${esc(spdDump.file || 'dump.bin')}</code>)</h3>
@@ -452,6 +504,7 @@ function renderPublicReportPage(row, relatedRuns = [], baseOrigin = 'https://ram
       </div>
     </div>
     ${qrSvg ? `<div style="text-align:center;flex:0 0 auto">${qrSvg}<div style="font-size:11px;color:#7dd3fc;font-weight:700;margin-top:3px">${esc(row.share_code)}</div></div>` : ''}
+    <div style="flex-basis:100%">${repairMetaHtml}</div>
   </div>
   <div class="grid">
     <div class="kpi" style="--accent:${scoreColor}"><small>Điểm sức khỏe RAM</small><b style="color:${scoreColor}">${row.health_score} / 100</b><small>${esc(p.mode || 'MAX 100%')}</small></div>
@@ -474,6 +527,7 @@ function renderPublicReportPage(row, relatedRuns = [], baseOrigin = 'https://ram
   ${thermHtml}
   ${bsodHtml}
   ${spdHtml}
+  ${serialHistHtml}
   ${relatedHtml}
   <div class="card">
     <h2>2. Sơ đồ thanh RAM 2 mặt (Rank 0 / Rank 1) &amp; Ma trận 64-bit</h2>
@@ -490,6 +544,26 @@ function renderPublicReportPage(row, relatedRuns = [], baseOrigin = 'https://ram
   <div class="card hide-slip"><h2>5. Chi tiết các bài test (${patterns.length} lượt)</h2><div class="tbl-wrap">${patternsHtml}</div></div>
   <div class="hide-slip">${wheaHtml}${errorsHtml}${badMemHtml}</div>
   <p class="muted" style="text-align:center">RamTest Pro · TRUONGPHAT · <a href="/">← Quay lại Trung tâm Sổ lỗi &amp; Mọi lần test</a></p>
+  <script>
+  const _tok = (location.hash.match(/k=([a-f0-9]{16,64})/i) || [])[1] || '';
+  if (_tok) { const b = document.getElementById('repEditBox'); if (b) b.style.display = 'flex'; }
+  async function saveRepairMeta() {
+    if (!_tok) return;
+    const st = document.getElementById('selRepState').value;
+    const note = document.getElementById('inpRepNote').value;
+    const res = await fetch('/api/report-meta', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ share_code: '${esc(row.share_code)}', edit_token: _tok, repair_state: st, tech_note: note })
+    });
+    if (res.ok) {
+      document.getElementById('repBadge').textContent = '🛠️ ' + document.getElementById('selRepState').selectedOptions[0].textContent;
+      document.getElementById('repNote').textContent = note || 'Chưa có ghi chú kỹ thuật viên.';
+    } else {
+      alert('Không lưu được (token không khớp).');
+    }
+  }
+  </script>
   </div></body></html>`;
 }
 
@@ -503,7 +577,7 @@ export async function handle(req, env, page) {
 
   if (req.method === 'GET' && path === '/v1/config') {
     return Response.json(
-      { latest_version: '2.5.0', notice: '', telemetry_enabled: true },
+      { latest_version: '2.6.0', notice: '', telemetry_enabled: true },
       { headers: HEADERS }
     );
   }
@@ -527,13 +601,30 @@ export async function handle(req, env, page) {
       related = r.results || [];
     }
 
-    return new Response(renderPublicReportPage(row, related, url.origin), {
+    let meta = null;
+    let serialHist = [];
+    try {
+      meta = await env.DB.prepare('SELECT repair_state, tech_note FROM report_meta WHERE share_code = ?').bind(code).first();
+      const parsed = JSON.parse(row.payload_json || '{}');
+      const sns = (Array.isArray(parsed.sticks) ? parsed.sticks : []).map(s => String(s.sn || '').trim()).filter(s => s.length >= 4);
+      if (sns.length) {
+        const placeholders = sns.slice(0, 6).map(() => '?').join(',');
+        const sh = await env.DB.prepare(
+          `SELECT sn, share_code, part, mfg, model, total_errors, bad_chips, created_at FROM stick_history WHERE sn IN (${placeholders}) AND share_code != ? ORDER BY created_at DESC LIMIT 15`
+        ).bind(...sns.slice(0, 6), code).all();
+        serialHist = sh.results || [];
+      }
+    } catch {}
+
+    return new Response(renderPublicReportPage(row, related, url.origin, meta, serialHist), {
       headers: { ...HEADERS, 'Content-Type': 'text/html; charset=utf-8' },
     });
   }
 
   const isIngest = path === '/v1/events' && req.method === 'POST';
   const isReportCreate = path === '/v1/reports' && req.method === 'POST';
+  const isReportMeta = path === '/api/report-meta' && req.method === 'POST';
+  const isSerialQuery = path === '/api/serial' && req.method === 'GET';
   const isOverview = path === '/api/overview' && req.method === 'GET';
   const isHardware = path === '/api/hardware' && req.method === 'GET';
   const isReportsList = path === '/api/reports' && req.method === 'GET';
@@ -541,7 +632,7 @@ export async function handle(req, env, page) {
   const isSummary = path === '/api/summary' && req.method === 'GET';
   const isState = path === '/api/state' && req.method === 'POST';
 
-  if (!isIngest && !isReportCreate && !isOverview && !isHardware && !isReportsList && !isStats && !isSummary && !isState) {
+  if (!isIngest && !isReportCreate && !isReportMeta && !isSerialQuery && !isOverview && !isHardware && !isReportsList && !isStats && !isSummary && !isState) {
     return reply(404);
   }
 
@@ -560,7 +651,10 @@ export async function handle(req, env, page) {
   if (isReportCreate) {
     const body = await readJson(req, 131072);
     if (!body || !textOk(body.model || '', 64) || !textOk(body.version || '', 24)) return reply(400);
+    await ensureExtraTables(db);
     const shareCode = genShareCode();
+    const editToken = genEditToken();
+    const tokHash = await sha256Hex(editToken);
     let payloadStr = JSON.stringify(body);
     if (payloadStr.length > 110000 && Array.isArray(body.errors)) {
       body.errors = body.errors.slice(0, 40);
@@ -575,7 +669,7 @@ export async function handle(req, env, page) {
       .bind(
         shareCode,
         String(body.case_id || '').slice(0, 64),
-        String(body.version || '2.5.0').slice(0, 24),
+        String(body.version || '2.6.0').slice(0, 24),
         String(body.model || 'Windows PC').slice(0, 64),
         String(body.cpu || '').slice(0, 80),
         String(body.os || '').slice(0, 64),
@@ -590,10 +684,54 @@ export async function handle(req, env, page) {
         payloadStr
       )
       .run();
+
+    try {
+      const repState = REPAIR_STATES[body.repair_state] ? body.repair_state : 'open';
+      await db.prepare('INSERT OR REPLACE INTO report_meta(share_code, token_hash, repair_state, tech_note, updated_at) VALUES (?, ?, ?, ?, unixepoch())')
+        .bind(shareCode, tokHash, repState, String(body.tech_note || '').slice(0, 240)).run();
+      const lanes = Array.isArray(body.lane_errors) ? body.lane_errors : [];
+      const badChips = lanes.map((v, i) => v > 0 ? 'C' + (i + 1) : '').filter(Boolean).join(',');
+      if (Array.isArray(body.sticks)) {
+        for (const s of body.sticks) {
+          const sn = String(s.sn || '').trim();
+          if (sn.length >= 4) {
+            await db.prepare('INSERT OR REPLACE INTO stick_history(sn, share_code, part, mfg, model, total_errors, bad_chips, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, unixepoch())')
+              .bind(sn.slice(0, 48), shareCode, String(s.part || '').slice(0, 48), String(s.mfg || '').slice(0, 32), String(body.model || '').slice(0, 64), Math.max(0, Math.floor(Number(body.total_errors || 0))), badChips).run();
+          }
+        }
+      }
+    } catch {}
+
     return Response.json(
-      { code: shareCode, url: `${url.origin}/r/${shareCode}` },
+      { code: shareCode, url: `${url.origin}/r/${shareCode}`, edit_token: editToken },
       { status: 201, headers: HEADERS }
     );
+  }
+
+  if (isReportMeta) {
+    await ensureExtraTables(db);
+    const body = await readJson(req, 4096);
+    if (!body || !/^TP-[A-Z0-9]{6}$/.test(String(body.share_code || '')) || !REPAIR_STATES[body.repair_state])
+      return reply(400);
+    const row = await db.prepare('SELECT token_hash FROM report_meta WHERE share_code = ?').bind(body.share_code).first();
+    const okAdmin = await authorized(req, env.ADMIN_KEY);
+    const okTok = row && typeof body.edit_token === 'string' && (await sha256Hex(body.edit_token)) === row.token_hash;
+    if (!okAdmin && !okTok) return reply(401);
+    await db.prepare('UPDATE report_meta SET repair_state = ?, tech_note = ?, updated_at = unixepoch() WHERE share_code = ?')
+      .bind(body.repair_state, String(body.tech_note || '').slice(0, 240), body.share_code).run();
+    return Response.json({ ok: true }, { headers: HEADERS });
+  }
+
+  if (isSerialQuery) {
+    await ensureExtraTables(db);
+    const raw = String(url.searchParams.get('sn') || '').trim();
+    const sns = raw.split(',').map(x => x.trim()).filter(x => x.length >= 4).slice(0, 8);
+    if (!sns.length) return Response.json({ rows: [] }, { headers: HEADERS });
+    const placeholders = sns.map(() => '?').join(',');
+    const { results } = await db.prepare(
+      `SELECT sn, share_code, part, mfg, model, total_errors, bad_chips, created_at FROM stick_history WHERE sn IN (${placeholders}) ORDER BY created_at DESC LIMIT 25`
+    ).bind(...sns).all();
+    return Response.json({ rows: results || [] }, { headers: HEADERS });
   }
 
   if (isIngest) {
@@ -632,14 +770,17 @@ export async function handle(req, env, page) {
   const safeDays = [1, 7, 30, 90].includes(days) ? days : 30;
 
   if (isReportsList) {
+    await ensureExtraTables(db);
     const { results } = await db
       .prepare(
-        `SELECT share_code, case_id, version, model, cpu, os, total_gb, tested_mb, coverage_pct,
-                health_score, total_errors, whea_errors, classification, verdict, payload_json, created_at,
-                date(created_at, 'unixepoch', '+7 hours') day
-         FROM reports
-         WHERE created_at >= unixepoch() - ?
-         ORDER BY created_at DESC LIMIT 500`
+        `SELECT r.share_code, r.case_id, r.version, r.model, r.cpu, r.os, r.total_gb, r.tested_mb, r.coverage_pct,
+                r.health_score, r.total_errors, r.whea_errors, r.classification, r.verdict, r.payload_json, r.created_at,
+                date(r.created_at, 'unixepoch', '+7 hours') day,
+                coalesce(m.repair_state, 'open') repair_state, coalesce(m.tech_note, '') tech_note
+         FROM reports r
+         LEFT JOIN report_meta m USING(share_code)
+         WHERE r.created_at >= unixepoch() - ?
+         ORDER BY r.created_at DESC LIMIT 500`
       )
       .bind(safeDays * 86400)
       .all();
@@ -663,6 +804,7 @@ export async function handle(req, env, page) {
       const patList = Array.isArray(p.patterns) ? p.patterns : [];
       const patPass = patList.filter(x => !x.err).length;
       const spdWarnCount = (Array.isArray(p.spd_warnings) ? p.spd_warnings.length : 0) + (p.spd_dump && p.spd_dump.crc_ok === false ? 1 : 0);
+      const serials = Array.isArray(p.sticks) ? p.sticks.map(s => s.sn).filter(Boolean).join(',') : '';
       return {
         share_code: r.share_code,
         case_id: r.case_id,
@@ -670,6 +812,9 @@ export async function handle(req, env, page) {
         model: r.model,
         cpu: r.cpu,
         ram: ramSummary,
+        serials,
+        repair_state: r.repair_state || p.repair_state || 'open',
+        tech_note: r.tech_note || p.tech_note || '',
         stick_count: Array.isArray(p.sticks) ? p.sticks.length : 0,
         pat_summary: patList.length ? `${patPass}/${patList.length}` : '--',
         spd_warn: spdWarnCount,

@@ -63,6 +63,11 @@ namespace RamTestPro
         private LiveBandwidthChart _miniChart;
         private TextBox _txtDecisionTree;
         private QrCodePanel _qrPanel;
+        private CheckBox _chkSoundAlert;
+        private CheckBox _chkEarlyStop;
+        private ComboBox _cmbRepairState;
+        private TextBox _txtTechNote;
+        private Button _btnSaveRepairMeta;
 
         // Workspace 1: Định vị Phần cứng (PCB, Probe, Wizard)
         private RamStickPcbPanel _pcbPanel;
@@ -151,11 +156,28 @@ namespace RamTestPro
             if (_machine == null || !_machine.IsWinPe)
                 CheckUpdatesInBackground(false);
 
-            string bsodNote = FlightRecorder.CheckPreviousCrashOrBsod();
-            if (!string.IsNullOrEmpty(bsodNote))
+            var recovery = FlightRecorder.RecoverInterruptedSession();
+            if (recovery != null && recovery.HasRecovery)
             {
-                _txtLog.AppendText("[HỘP ĐEN BSOD] " + bsodNote + Environment.NewLine);
-                Shown += (s, e) => MessageBox.Show(bsodNote, "Hộp đen phát hiện BSOD lần test trước", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if (!string.IsNullOrEmpty(recovery.CaseId) && _txtCaseId != null)
+                    _txtCaseId.Text = recovery.CaseId;
+                if (recovery.Errors.Count > 0 || recovery.FaultyPfns.Count > 0)
+                {
+                    _engine.RestoreRecoveredErrors(recovery.Errors, recovery.FaultyPfns, recovery.TestedMB);
+                    UpdateVisualDiagnostics(false);
+                    var recDiag = _engine.AnalyzeErrors(_lastWhea, _sticks, _currentSpdDump, _lastDimmLocate, _lastThermalAnalysis, _bsodReport);
+                    try
+                    {
+                        string dirRec = !string.IsNullOrEmpty(_winPeOutDir) ? _winPeOutDir : AppDomain.CurrentDomain.BaseDirectory;
+                        RamTestEngine.ExportHtmlReport(dirRec, _machine, HardwareInfo.GetMemoryStatus(), _sticks, recDiag, _lastWhea,
+                            _engine.Errors, _engine.PatternResults, null, null, recovery.TestedMB, TimeSpan.Zero, 0, true,
+                            recovery.CaseId, 0, _previousRun, _currentSpdDump, _lastDimmLocate, null, null, _bsodReport);
+                    }
+                    catch { }
+                    DiagnosticsReporter.UploadFullReportAsync(BuildCurrentReportContext(recDiag), true);
+                }
+                _txtLog.AppendText("[HỘP ĐEN BSOD] " + recovery.SummaryMessage.Replace("\n", " | ") + Environment.NewLine);
+                Shown += (s, e) => MessageBox.Show(recovery.SummaryMessage, "Hộp đen phục hồi lỗi sau BSOD / Treo cứng", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
 
             if (_winPeAuto)
@@ -450,7 +472,7 @@ namespace RamTestPro
                 AutoEllipsis = true,
                 Font = new Font("Segoe UI", 10.2f, FontStyle.Bold),
                 ForeColor = Theme.AccentGreen,
-                Text = "⚡ MAX 100% RAM trống • 100% CPU • Đủ 22 thuật toán bán dẫn"
+                Text = "⚡ MAX 100% RAM trống • 100% CPU • Đủ 23 thuật toán (+iGPU DMA)"
             };
             cfgGrid.Controls.Add(_lblMaxRamInfo, 0, 0);
 
@@ -462,10 +484,10 @@ namespace RamTestPro
             var lblLoop = new Label { Text = "Chế độ:", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
             _cmbLoopMode = new DarkComboBox { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 9f) };
             _cmbLoopMode.Items.AddRange(new object[] {
-                "∞  Không giới hạn — Burn-in liên tục tới khi Dừng (22 bài tối đa)",
+                "∞  Không giới hạn — Burn-in liên tục tới khi Dừng (23 bài tối đa)",
                 "❄️→🔥 Cold-to-Hot + Deep Bit-Fade — Quét nguội tức thì & Ép rò nhiệt",
-                "1  vòng toàn diện — Đủ 22 bài + Bench + Độ trễ L1→DRAM",
-                "4  vòng tiêu chuẩn — Kiểm tra sau khi thay chip RAM (22 bài)",
+                "1  vòng toàn diện — Đủ 23 bài + Bench + Độ trễ L1→DRAM",
+                "4  vòng tiêu chuẩn — Kiểm tra sau khi thay chip RAM (23 bài)",
                 "8  vòng ép sâu — Bắt lỗi chập chờn & Thermal Bit Fade",
                 "16 vòng Burn-in dài — Kiểm định ổn định tuyệt đối"
             });
@@ -478,16 +500,25 @@ namespace RamTestPro
             loopRow.Controls.Add(_txtCaseId, 3, 0);
             cfgGrid.Controls.Add(loopRow, 0, 1);
 
+            var optRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Padding = new Padding(0) };
+            optRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            optRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            optRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             var lblBadges = new Label
             {
                 Dock = DockStyle.Fill,
                 TextAlign = ContentAlignment.MiddleLeft,
                 AutoEllipsis = true,
                 ForeColor = Theme.TextMuted,
-                Font = new Font("Segoe UI", 8.5f),
-                Text = "22 bài: March C-/SS/LR/RAW • GALPAT • Row-Miss • 8-Row Hammer • SSO • PRBS31 • AVX2 • Atomic • TM5 • FFT • Thermal Fade"
+                Font = new Font("Segoe UI", 8.4f),
+                Text = "23 bài: March C-/SS/LR/RAW • GALPAT • 8-Row Hammer • iGPU DMA • TM5 • FFT"
             };
-            cfgGrid.Controls.Add(lblBadges, 0, 2);
+            _chkSoundAlert = new CheckBox { Text = "🔔 Còi báo lỗi", AutoSize = true, Checked = true, ForeColor = Theme.AccentCyan, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold), Margin = new Padding(8, 6, 8, 0) };
+            _chkEarlyStop = new CheckBox { Text = "🛑 Dừng ≥64 lỗi", AutoSize = true, Checked = false, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.5f), Margin = new Padding(0, 6, 0, 0) };
+            optRow.Controls.Add(lblBadges, 0, 0);
+            optRow.Controls.Add(_chkSoundAlert, 1, 0);
+            optRow.Controls.Add(_chkEarlyStop, 2, 0);
+            cfgGrid.Controls.Add(optRow, 0, 2);
 
             var btnBar = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Padding = new Padding(0, 8, 0, 0) };
             _btnStart = CreateActionButton("▶ Bắt đầu MAX 100%", new Size(162, 38), Theme.AccentBlue);
@@ -516,12 +547,13 @@ namespace RamTestPro
             chartCard.Controls.Add(_miniChart);
             botRow.Controls.Add(chartCard, 0, 0);
 
-            var treeCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(4, 0, 4, 0), Padding = new Padding(12, 10, 12, 10), AccentBarColor = Theme.AccentGreen };
-            var treeGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2 };
+            var treeCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(4, 0, 4, 0), Padding = new Padding(12, 10, 12, 8), AccentBarColor = Theme.AccentGreen };
+            var treeGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3 };
             treeGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             treeGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 122f));
-            treeGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 24f));
+            treeGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 22f));
             treeGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            treeGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 36f));
 
             var lblTree = new Label { Text = "🧭 Cây quyết định sửa chữa && Phiếu QR KTV", Dock = DockStyle.Fill, ForeColor = Theme.AccentCyan, Font = new Font("Segoe UI", 9.3f, FontStyle.Bold), TextAlign = ContentAlignment.MiddleLeft };
             _txtDecisionTree = new TextBox
@@ -534,15 +566,39 @@ namespace RamTestPro
                 ForeColor = Theme.TextPrimary,
                 Font = new Font("Segoe UI", 8.9f),
                 BorderStyle = BorderStyle.FixedSingle,
-                Margin = new Padding(0, 4, 8, 0),
-                Text = "Sẵn sàng phân tích XMP, Đường địa chỉ (CA/RA), Kênh/Rank/Row, Nhiệt độ & BSOD Minidump ngay khi có kết quả."
+                Margin = new Padding(0, 4, 8, 4),
+                Text = "Sẵn sàng phân tích XMP, Đường địa chỉ (CA/RA), Kênh/Rank/Row, Nhiệt độ, Serial BH & BSOD Minidump ngay khi có kết quả."
             };
-            _qrPanel = new QrCodePanel { Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 0) };
+            _qrPanel = new QrCodePanel { Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 4) };
+
+            var repRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Padding = new Padding(0, 2, 0, 0) };
+            repRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 168f));
+            repRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            repRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 90f));
+            _cmbRepairState = new DarkComboBox { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 8.4f), Margin = new Padding(0, 3, 0, 3) };
+            _cmbRepairState.Items.AddRange(new object[] {
+                "Chờ kiểm tra / Mới",
+                "Đã thay chip nhớ",
+                "Đã khóa PFN Onboard",
+                "Đã nạp lại SPD",
+                "Đã vệ sinh / Hạ XMP",
+                "Hoàn tất · Bảo hành OK"
+            });
+            _cmbRepairState.SelectedIndex = 0;
+            _txtTechNote = new TextBox { Dock = DockStyle.Fill, BackColor = Theme.SidebarBg, ForeColor = Theme.TextPrimary, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 8.6f), Margin = new Padding(6, 4, 6, 4), Text = "" };
+            _btnSaveRepairMeta = CreateActionButton("💾 Lưu", new Size(82, 28), Color.FromArgb(15, 118, 110));
+            _btnSaveRepairMeta.Dock = DockStyle.Fill; _btnSaveRepairMeta.Margin = new Padding(0, 2, 0, 2); _btnSaveRepairMeta.Padding = new Padding(6, 0, 6, 0);
+            _btnSaveRepairMeta.Click += OnSaveRepairMetaClick;
+            repRow.Controls.Add(_cmbRepairState, 0, 0);
+            repRow.Controls.Add(_txtTechNote, 1, 0);
+            repRow.Controls.Add(_btnSaveRepairMeta, 2, 0);
 
             treeGrid.Controls.Add(lblTree, 0, 0);
             treeGrid.SetColumnSpan(lblTree, 2);
             treeGrid.Controls.Add(_txtDecisionTree, 0, 1);
             treeGrid.Controls.Add(_qrPanel, 1, 1);
+            treeGrid.Controls.Add(repRow, 0, 2);
+            treeGrid.SetColumnSpan(repRow, 2);
             treeCard.Controls.Add(treeGrid);
             botRow.Controls.Add(treeCard, 1, 0);
 
@@ -559,10 +615,10 @@ namespace RamTestPro
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 26f));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 24f));
 
-            var barCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 8), Padding = new Padding(12, 8, 12, 8) };
+            var barCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 8), Padding = new Padding(10, 8, 10, 8) };
             var barFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
-            var lblLayout = new Label { Text = "Kiến trúc:", AutoSize = true, Margin = new Padding(0, 7, 8, 0), ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
-            _cmbLayout = new DarkComboBox { Width = 225, Margin = new Padding(0, 3, 14, 0) };
+            var lblLayout = new Label { Text = "Kiến trúc:", AutoSize = true, Margin = new Padding(0, 7, 6, 0), ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 9.0f, FontStyle.Bold) };
+            _cmbLayout = new DarkComboBox { Width = 178, Margin = new Padding(0, 3, 8, 0), Font = new Font("Segoe UI", 8.8f) };
             _cmbLayout.Items.AddRange(new object[] { "x8 — 2 mặt (Rank 0 + 1)", "x8 — 1 mặt (C1–C8)", "x16 / LPDDR (C1–C4)", "DDR5 (Kênh A | B)" });
             _cmbLayout.SelectedIndex = 0;
             _cmbLayout.SelectedIndexChanged += (s, e) =>
@@ -573,15 +629,27 @@ namespace RamTestPro
                 _pcbPanel.Invalidate();
             };
 
-            var b1 = CreateActionButton("Demo C1", new Size(86, 30), Color.FromArgb(124, 45, 18));
+            var b1 = CreateActionButton("Demo C1", new Size(74, 30), Color.FromArgb(124, 45, 18));
             b1.Click += (s, e) => { _engine.InjectDemoScenario(0); UpdateVisualDiagnostics(false); };
-            var b2 = CreateActionButton("Demo Bit", new Size(86, 30), Color.FromArgb(124, 45, 18));
+            var b2 = CreateActionButton("Demo Bit", new Size(76, 30), Color.FromArgb(124, 45, 18));
             b2.Click += (s, e) => { _engine.InjectDemoScenario(1); UpdateVisualDiagnostics(false); };
-            var b3 = CreateActionButton("Demo XMP", new Size(92, 30), Color.FromArgb(124, 45, 18));
+            var b3 = CreateActionButton("Demo XMP", new Size(80, 30), Color.FromArgb(124, 45, 18));
             b3.Click += (s, e) => { _engine.InjectDemoScenario(2); UpdateVisualDiagnostics(false); };
-            var b4 = CreateActionButton("Demo Đứt Đ/C", new Size(112, 30), Color.FromArgb(153, 27, 27));
+            var b4 = CreateActionButton("Đứt Đ/C", new Size(78, 30), Color.FromArgb(153, 27, 27));
             b4.Click += (s, e) => { _engine.InjectDemoScenario(3); UpdateVisualDiagnostics(false); };
-            barFlow.Controls.AddRange(new Control[] { lblLayout, _cmbLayout, b1, b2, b3, b4 });
+            var bRdtsc = CreateActionButton("⚡ Đo Bank RDTSC", new Size(118, 30), Color.FromArgb(30, 58, 138));
+            bRdtsc.Click += (s, e) =>
+            {
+                var cal = AddressMapper.ProbeHardwareRowConflict();
+                _txtDiagSummary.Text = "[Đo phần cứng RDTSC] " + cal.Summary + Environment.NewLine + Environment.NewLine + _txtDiagSummary.Text;
+            };
+            foreach (var bb in new[] { b1, b2, b3, b4, bRdtsc })
+            {
+                bb.Margin = new Padding(0, 0, 5, 0);
+                bb.Padding = new Padding(6, 0, 6, 0);
+                bb.Font = new Font("Segoe UI", 8.8f, FontStyle.Bold);
+            }
+            barFlow.Controls.AddRange(new Control[] { lblLayout, _cmbLayout, b1, b2, b3, b4, bRdtsc });
             barCard.Controls.Add(barFlow);
             root.Controls.Add(barCard, 0, 0);
 
@@ -868,16 +936,25 @@ namespace RamTestPro
             var f = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
             var btnRead = CreateActionButton("↻ Đọc cảm biến", new Size(134, 34), Theme.AccentBlue);
             btnRead.Click += (s, e) => RefreshThermalSnapshotOnce();
-            var btnDemoHeat = CreateActionButton("🧪 Mẫu lỗi do nhiệt", new Size(156, 34), Color.FromArgb(146, 64, 14));
+            var btnDemoHeat = CreateActionButton("🧪 Mẫu lỗi nhiệt", new Size(134, 34), Color.FromArgb(146, 64, 14));
             btnDemoHeat.Click += (s, e) =>
             {
                 _lastThermalSamples = ThermalMonitor.CreateDemoHeatFault();
                 _lastThermalAnalysis = ThermalMonitor.Analyze(_lastThermalSamples, "Demo (LibreHardwareMonitor)");
                 RenderThermalUi(_lastThermalSamples[_lastThermalSamples.Count - 1], _lastThermalAnalysis);
             };
-            var btnLhm = CreateActionButton("↗ LibreHardwareMonitor (Đọc nhiệt RAM)", new Size(255, 34), Color.FromArgb(51, 65, 85));
+            var btnAutoSensor = CreateActionButton("⚡ Tự bật cảm biến RAM °C && VDIMM", new Size(258, 34), Color.FromArgb(15, 118, 110));
+            btnAutoSensor.Click += async (s, e) =>
+            {
+                btnAutoSensor.Enabled = false;
+                string msg = await ThermalMonitor.InstallAndEnableSensorEngineAsync(p => SafeUi(() => { _txtThermVerdict.Text = p; }));
+                btnAutoSensor.Enabled = true;
+                RefreshThermalSnapshotOnce();
+                MessageBox.Show(msg, "Cảm biến nhiệt RAM & Điện áp", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            };
+            var btnLhm = CreateActionButton("↗ LibreHardwareMonitor", new Size(168, 34), Color.FromArgb(51, 65, 85));
             btnLhm.Click += (s, e) => SpdAnalyzer.LaunchExternalOrUrl("https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases", "LibreHardwareMonitor.exe");
-            f.Controls.AddRange(new Control[] { btnRead, btnDemoHeat, btnLhm });
+            f.Controls.AddRange(new Control[] { btnRead, btnAutoSensor, btnDemoHeat, btnLhm });
             barCard.Controls.Add(f);
             root.Controls.Add(barCard, 0, 1);
 
@@ -1166,22 +1243,30 @@ namespace RamTestPro
             usbRow.Controls.Add(_btnFlashUsb, 4, 0);
 
             var fPe = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Padding = new Padding(0, 4, 0, 0) };
-            var btnVerify = CreateActionButton("🔍 Kiểm định USB", new Size(124, 30), Color.FromArgb(51, 65, 85));
+            var btnVerify = CreateActionButton("🔍 Kiểm định", new Size(96, 30), Color.FromArgb(51, 65, 85));
             btnVerify.Click += OnVerifyWinPeMediaClick;
-            var btnSyncUsb = CreateActionButton("📤 Đồng bộ USB", new Size(120, 30), Color.FromArgb(79, 70, 229));
+            var btnSyncUsb = CreateActionButton("📤 Đồng bộ USB", new Size(106, 30), Color.FromArgb(79, 70, 229));
             btnSyncUsb.Click += OnSyncUsbReportsClick;
-            var btnMakeKit = CreateActionButton("🛠️ Tự dựng ADK", new Size(120, 30), Color.FromArgb(51, 65, 85));
+            var btnMakeKit = CreateActionButton("🛠️ Dựng ADK", new Size(94, 30), Color.FromArgb(51, 65, 85));
             btnMakeKit.Click += OnCreateWinPeKitClick;
-            var btnRufus = CreateActionButton("↗ Tải Rufus", new Size(94, 30), Color.FromArgb(51, 65, 85));
+            var btnRufus = CreateActionButton("↗ Rufus", new Size(68, 30), Color.FromArgb(51, 65, 85));
             btnRufus.Click += (s, e) => SpdAnalyzer.LaunchExternalOrUrl(WinPeBuilder.RufusUrl);
-            var btnPcm = CreateActionButton("↗ Ventoy/PCMemTest", new Size(142, 30), Color.FromArgb(51, 65, 85));
-            btnPcm.Click += (s, e) => { SpdAnalyzer.LaunchExternalOrUrl(WinPeBuilder.VentoyUrl); SpdAnalyzer.LaunchExternalOrUrl(WinPeBuilder.PcMemTestUrl); };
-            foreach (var b in new[] { btnVerify, btnSyncUsb, btnMakeKit, btnRufus, btnPcm })
+            var btnMt86 = CreateActionButton("➕ Memtest86+", new Size(112, 30), Color.FromArgb(146, 64, 14));
+            btnMt86.Click += OnInstallMemtest86PlusClick;
+            var btnSchedMem = CreateActionButton("🔄 Hẹn 99.9%", new Size(102, 30), Color.FromArgb(30, 58, 138));
+            btnSchedMem.Click += (s, e) =>
             {
-                b.Margin = new Padding(0, 0, 6, 0);
-                b.Padding = new Padding(6, 0, 6, 0);
+                string outMsg;
+                bool ok = AweMemoryManager.ScheduleNextBootBareMetalMemDiag(out outMsg);
+                MessageBox.Show(outMsg, ok ? "Hẹn quét Bare-Metal 99.9%" : "Không thể đặt lịch", MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+            };
+            foreach (var b in new[] { btnVerify, btnSyncUsb, btnMakeKit, btnRufus, btnMt86, btnSchedMem })
+            {
+                b.Margin = new Padding(0, 0, 4, 0);
+                b.Padding = new Padding(5, 0, 5, 0);
+                b.Font = new Font("Segoe UI", 8.7f, FontStyle.Bold);
             }
-            fPe.Controls.AddRange(new Control[] { btnVerify, btnSyncUsb, btnMakeKit, btnRufus, btnPcm });
+            fPe.Controls.AddRange(new Control[] { btnVerify, btnSyncUsb, btnMakeKit, btnRufus, btnMt86, btnSchedMem });
 
             _gridPeChecks = new DataGridView();
             StyleDarkGrid(_gridPeChecks);
@@ -1531,11 +1616,11 @@ namespace RamTestPro
             StyleDarkGrid(_gridSticks);
             _gridSticks.Columns.Add("Slot", "Khe");
             _gridSticks.Columns.Add("Cap", "Dung lượng");
-            _gridSticks.Columns.Add("Type", "Loại");
+            _gridSticks.Columns.Add("Type", "Loại / Rank");
             _gridSticks.Columns.Add("Speed", "Tốc độ");
-            _gridSticks.Columns.Add("Mfg", "Hãng");
-            _gridSticks.Columns.Add("Part", "Mã linh kiện");
-            _gridSticks.Columns.Add("Ecc", "ECC");
+            _gridSticks.Columns.Add("Mfg", "Hãng / Mã");
+            _gridSticks.Columns.Add("Serial", "Serial BH");
+            _gridSticks.Columns.Add("Volt", "Áp / ECC");
             _lblSpdStatus = new Label
             {
                 Text = "Đang kiểm tra SPD / SMBIOS...",
@@ -1706,22 +1791,41 @@ namespace RamTestPro
             _machine = HardwareInfo.GetMachineInfo();
             var mem = HardwareInfo.GetMemoryStatus();
             _lblMemSummary.Text = string.Format("RAM: {0:0.##} GB  •  Trống: {1:0.##} GB ({2}% dùng)", mem.TotalGB, mem.AvailableGB, mem.MemoryLoadPercent);
-            _lblMaxRamInfo.Text = string.Format("⚡ MAX 100% RAM trống (~{0} MB)  •  {1} luồng CPU  •  Đủ 22 thuật toán",
+            _lblMaxRamInfo.Text = string.Format("⚡ MAX 100% RAM trống (~{0} MB)  •  {1} luồng CPU  •  Đủ 23 thuật toán",
                 mem.AvailableMB > 384 ? mem.AvailableMB - 384 : mem.AvailableMB, _machine.LogicalProcessors);
 
-            string nativeTag = NativeMemoryOps.HasAvx2 ? "⚡ AVX2 VMOVNTDQ+CLFLUSH" : (NativeMemoryOps.IsNativeAvailable ? "⚡ MOVNTI+CLFLUSH" : "Managed");
+            string nativeTag = NativeMemoryOps.HasAvx2 ? "⚡ AVX2" : (NativeMemoryOps.IsNativeAvailable ? "⚡ MOVNTI" : "Managed");
+            string gpuTag = GpuSharedRamStressor.Probe().HasOpenClGpu ? "iGPU DMA ON" : "WC DMA";
             string aweTag = AweMemoryManager.HasLockMemoryPrivilege ? "AWE ON" : "AWE (Restart 1x)";
             string pwrTag = _machine.IsOnBattery ? ("⚠ PIN " + _machine.BatteryPercent + "% (Cắm sạc!)") : (_machine.IsWinPe ? "WinPE" : "AC • Admin");
-            _lblStatusBadges.Text = string.Format("{0}  •  {1}  •  {2}", nativeTag, aweTag, pwrTag);
+            _lblStatusBadges.Text = string.Format("{0} · {1}  •  {2}  •  {3}", nativeTag, gpuTag, aweTag, pwrTag);
             _lblStatusBadges.ForeColor = _machine.IsOnBattery ? Theme.AccentAmber : Theme.AccentCyan;
 
             _sticks = HardwareInfo.GetSmbiosRamSticks();
             _gridSticks.Rows.Clear();
             int maxSpeed = 0;
+            bool anyDdr5 = false, anyOnboard = false, any2R = false;
+            var serials = new List<string>();
             foreach (var s in _sticks)
             {
                 if (s.SpeedMHz > maxSpeed) maxSpeed = s.SpeedMHz;
-                _gridSticks.Rows.Add(s.DeviceLocator, s.CapacityMB + " MB", s.MemoryType, s.SpeedMHz + " MT/s", s.Manufacturer, s.PartNumber, s.HasEcc ? "Có" : "Không");
+                if ((s.MemoryType ?? "").Contains("DDR5")) anyDdr5 = true;
+                if (s.IsSolderedOnboard) anyOnboard = true;
+                if (s.RankCount >= 2) any2R = true;
+                if (s.ConfiguredVoltageMv > 0 && double.IsNaN(ThermalMonitor.FallbackBiosVdimmV))
+                    ThermalMonitor.FallbackBiosVdimmV = s.ConfiguredVoltageMv / 1000.0;
+                if (!string.IsNullOrEmpty(s.SerialNumber)) serials.Add(s.SerialNumber);
+
+                string rankTxt = s.RankCount > 0 ? (s.MemoryType + " (" + s.RankCount + "R)") : s.MemoryType;
+                string mfgPart = (s.Manufacturer + " " + s.PartNumber).Trim();
+                string voltEcc = (s.ConfiguredVoltageMv > 0 ? string.Format("{0:0.00}V", s.ConfiguredVoltageMv / 1000.0) : "--") + (s.HasEcc ? " · ECC" : "");
+                _gridSticks.Rows.Add(s.DeviceLocator, s.CapacityMB + " MB", rankTxt, s.SpeedMHz + " MT/s", mfgPart, string.IsNullOrEmpty(s.SerialNumber) ? "--" : s.SerialNumber, voltEcc);
+            }
+            if (_cmbLayout != null)
+            {
+                if (anyOnboard) _cmbLayout.SelectedIndex = 2;
+                else if (anyDdr5) _cmbLayout.SelectedIndex = 3;
+                else _cmbLayout.SelectedIndex = any2R ? 0 : 1;
             }
             if (maxSpeed > 0)
             {
@@ -1730,9 +1834,10 @@ namespace RamTestPro
                 _lblBenchTheory.Text = string.Format("Lý thuyết SMBIOS ({0} MT/s × {1} kênh): ~{2:0.0} GB/s", maxSpeed, ch, theory);
             }
             var spdWarns = HardwareInfo.CheckSmbiosSpdIntegrity(mem, _sticks);
+            string memDiagHist = HardwareInfo.CheckWindowsMemoryDiagnosticHistory(90);
             if (spdWarns.Count == 0)
             {
-                _lblSpdStatus.Text = "✓ SPD / Firmware RAM bình thường — SMBIOS đầy đủ, không lệch dung lượng hay 0 MT/s.";
+                _lblSpdStatus.Text = "✓ SPD / Firmware RAM bình thường" + (string.IsNullOrEmpty(memDiagHist) ? "." : (" · " + memDiagHist));
                 _lblSpdStatus.ForeColor = Theme.AccentGreen;
             }
             else
@@ -1741,6 +1846,20 @@ namespace RamTestPro
                 _lblSpdStatus.ForeColor = Theme.AccentAmber;
             }
             RefreshWhea24h();
+            CheckSerialHistoryAsync(serials);
+        }
+
+        private async void CheckSerialHistoryAsync(List<string> serials)
+        {
+            if (serials == null || serials.Count == 0 || (_machine != null && _machine.IsWinPe)) return;
+            var matches = await DiagnosticsReporter.QuerySerialHistoryAsync(serials);
+            if (IsDisposed || matches == null || matches.Count == 0) return;
+            var latest = matches[0];
+            _txtLog.AppendText(string.Format("[LỊCH SỬ SERIAL BH] Serial {0} từng kiểm tra ở {1} (Phiếu {2} · {3} lỗi · Chip {4}).{5}",
+                latest.Serial, latest.Model, latest.ShareCode, latest.TotalErrors, string.IsNullOrEmpty(latest.BadChips) ? "OK" : latest.BadChips, Environment.NewLine));
+            _lblSpdStatus.Text = string.Format("🔁 Serial {0} từng test: Phiếu {1} ({2} lỗi{3})",
+                latest.Serial, latest.ShareCode, latest.TotalErrors, string.IsNullOrEmpty(latest.BadChips) ? "" : (" · " + latest.BadChips));
+            _lblSpdStatus.ForeColor = latest.TotalErrors > 0 ? Theme.AccentRed : Theme.AccentCyan;
         }
 
         private void RefreshWhea24h()
@@ -1881,6 +2000,8 @@ namespace RamTestPro
             int passes = sel == 0 ? 0 : ((sel == 1 || sel == 2) ? 1 : (sel == 3 ? 4 : (sel == 4 ? 8 : 16)));
 
             _cts = new CancellationTokenSource();
+            _engine.EnableSoundAlerts = _chkSoundAlert == null || _chkSoundAlert.Checked;
+            _engine.EarlyStopErrorLimit = (_chkEarlyStop != null && _chkEarlyStop.Checked) ? 64 : 0;
             string caseId = _txtCaseId != null ? _txtCaseId.Text.Trim() : "";
             _lastThermalSamples = new List<ThermalSample>();
             _thermalMonitor.Start(() => _engine.Errors.Count, 2000);
@@ -2071,6 +2192,51 @@ namespace RamTestPro
             MessageBox.Show("Đã lưu: " + path, "RamTest Pro", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
+        private string SelectedRepairStateKey()
+        {
+            string[] keys = { "open", "chip_replaced", "pfn_locked", "spd_flashed", "cleaned_xmp", "warranty_done" };
+            int idx = _cmbRepairState != null ? _cmbRepairState.SelectedIndex : 0;
+            return (idx >= 0 && idx < keys.Length) ? keys[idx] : "open";
+        }
+
+        private async void OnSaveRepairMetaClick(object sender, EventArgs e)
+        {
+            if (_lastCloudReport == null || !_lastCloudReport.Success || string.IsNullOrEmpty(_lastCloudReport.EditToken))
+            {
+                MessageBox.Show("Hãy bấm '📤 Gửi link & QR' trước để tạo Phiếu Web, sau đó lưu trạng thái sửa chữa lên Web & Tem QR!", "Lưu Phiếu Sửa Chữa", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            _btnSaveRepairMeta.Enabled = false;
+            bool ok = await DiagnosticsReporter.UpdateReportMetaAsync(_lastCloudReport.Code, _lastCloudReport.EditToken, SelectedRepairStateKey(), _txtTechNote.Text.Trim());
+            _btnSaveRepairMeta.Enabled = true;
+            MessageBox.Show(ok ? ("✓ Đã cập nhật trạng thái lên Phiếu " + _lastCloudReport.Code + "!") : "Không cập nhật được trạng thái.", "Phiếu Kỹ Thuật Viên", MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+        }
+
+        private async void OnInstallMemtest86PlusClick(object sender, EventArgs e)
+        {
+            var usb = _cmbUsbDisks.SelectedItem as UsbDiskChoice;
+            if (usb == null || string.IsNullOrEmpty(usb.DriveLetter))
+            {
+                MessageBox.Show("Hãy chọn ổ USB đã định dạng (có ký tự ổ đĩa) từ danh sách USB trước!", "Nhúng Memtest86+ UEFI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            string root = usb.DriveLetter.Split(',')[0].Trim().TrimEnd(':') + @":\";
+            _lblPeSummary.Text = "⏳ Đang tải & nhúng Memtest86+ v7 UEFI (99.9% RAM) vào " + root + "...";
+            try
+            {
+                string msg = await WinPeBuilder.InstallMemtest86PlusUefiToUsbAsync(root, st => SafeUi(() => { _lblPeSummary.Text = st; }));
+                _lblPeSummary.Text = msg;
+                _lblPeSummary.ForeColor = Theme.AccentGreen;
+                MessageBox.Show(msg, "Memtest86+ UEFI", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                _lblPeSummary.Text = "✗ Lỗi tải Memtest86+: " + ex.Message;
+                _lblPeSummary.ForeColor = Theme.AccentRed;
+                MessageBox.Show("Không tải được Memtest86+: " + ex.Message, "Memtest86+ UEFI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
         private FullReportContext BuildCurrentReportContext(FaultDiagnosis diag)
         {
             var mem = HardwareInfo.GetMemoryStatus();
@@ -2099,7 +2265,10 @@ namespace RamTestPro
                 DimmLocate = _lastDimmLocate,
                 ThermalSummary = _lastThermalAnalysis,
                 ThermalSamples = _lastThermalSamples,
-                BsodReport = _bsodReport
+                BsodReport = _bsodReport,
+                GpuStress = _engine.LastGpuStress,
+                RepairState = SelectedRepairStateKey(),
+                TechNote = _txtTechNote != null ? _txtTechNote.Text.Trim() : ""
             };
         }
 
@@ -2122,13 +2291,14 @@ namespace RamTestPro
                 }
 
                 if (_qrPanel != null) _qrPanel.SetUrl(res.Url, res.Code);
+                string techUrl = string.IsNullOrEmpty(res.EditToken) ? res.Url : (res.Url + "#k=" + res.EditToken);
                 try { Clipboard.SetText(res.Url); } catch { }
                 MessageBox.Show(
                     string.Format("Đã tạo & lưu báo cáo đầy đủ lên Web (đã copy sẵn link & tạo mã QR):\n\nMã tra cứu: {0}\nLink: {1}", res.Code, res.Url),
                     "Báo cáo trực tuyến RamTest Pro",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
-                try { Process.Start(res.Url); } catch { }
+                try { Process.Start(techUrl); } catch { }
             }
             finally
             {

@@ -36,9 +36,16 @@ namespace RamTestPro
         public string BankLocator;
         public string Manufacturer;
         public string PartNumber;
+        public string SerialNumber;
+        public string FormFactor;
         public string MemoryType;
         public ulong CapacityMB;
         public int SpeedMHz;
+        public int RatedSpeedMHz;
+        public int ConfiguredSpeedMHz;
+        public int ConfiguredVoltageMv;
+        public int RankCount;
+        public bool IsSolderedOnboard;
         public int TotalWidth;
         public int DataWidth;
         public bool HasEcc { get { return TotalWidth > DataWidth && DataWidth > 0; } }
@@ -287,12 +294,26 @@ namespace RamTestPro
 
                             if (capMB > 0)
                             {
+                                byte formFactorByte = length >= 15 ? data[offset + 14] : (byte)0;
                                 string devLoc = GetSmbiosString(strings, data[offset + 16]);
                                 string bankLoc = GetSmbiosString(strings, data[offset + 17]);
                                 byte memTypeByte = data[offset + 18];
-                                ushort speed = length >= 23 ? BitConverter.ToUInt16(data, offset + 21) : (ushort)0;
+                                ushort ratedSpeed = length >= 23 ? BitConverter.ToUInt16(data, offset + 21) : (ushort)0;
                                 string mfg = length >= 24 ? GetSmbiosString(strings, data[offset + 23]) : "";
+                                string serial = length >= 25 ? CleanSerialNumber(GetSmbiosString(strings, data[offset + 24])) : "";
                                 string part = length >= 27 ? GetSmbiosString(strings, data[offset + 26]) : "";
+                                int ranks = (length >= 28) ? (data[offset + 27] & 0x0F) : 0;
+                                ushort cfgSpeed = (length >= 34) ? BitConverter.ToUInt16(data, offset + 32) : (ushort)0;
+                                ushort cfgVolt = (length >= 40) ? BitConverter.ToUInt16(data, offset + 38) : (ushort)0;
+                                if (cfgSpeed == 0xFFFF) cfgSpeed = 0;
+                                if (cfgVolt == 0xFFFF || cfgVolt > 5000) cfgVolt = 0;
+
+                                string memTypeName = DecodeMemoryType(memTypeByte);
+                                string formName = DecodeFormFactor(formFactorByte);
+                                int effectiveSpeed = cfgSpeed > 0 ? cfgSpeed : ratedSpeed;
+                                bool isOnboard = (formFactorByte == 0x0B)
+                                    || memTypeName.IndexOf("LPDDR", StringComparison.OrdinalIgnoreCase) >= 0
+                                    || (devLoc ?? "").IndexOf("ONBOARD", StringComparison.OrdinalIgnoreCase) >= 0;
 
                                 result.Add(new RamStickInfo
                                 {
@@ -300,9 +321,16 @@ namespace RamTestPro
                                     BankLocator = bankLoc,
                                     Manufacturer = mfg,
                                     PartNumber = part,
-                                    MemoryType = DecodeMemoryType(memTypeByte),
+                                    SerialNumber = serial,
+                                    FormFactor = formName,
+                                    MemoryType = memTypeName,
                                     CapacityMB = capMB,
-                                    SpeedMHz = speed,
+                                    SpeedMHz = effectiveSpeed,
+                                    RatedSpeedMHz = ratedSpeed,
+                                    ConfiguredSpeedMHz = cfgSpeed,
+                                    ConfiguredVoltageMv = cfgVolt,
+                                    RankCount = ranks,
+                                    IsSolderedOnboard = isOnboard,
                                     TotalWidth = totalWidth == 0xFFFF ? 0 : totalWidth,
                                     DataWidth = dataWidth == 0xFFFF ? 0 : dataWidth
                                 });
@@ -347,6 +375,57 @@ namespace RamTestPro
                 case 0x23: return "LPDDR5";
                 default: return "RAM";
             }
+        }
+
+        private static string DecodeFormFactor(byte code)
+        {
+            switch (code)
+            {
+                case 0x09: return "DIMM";
+                case 0x0B: return "Row of Chips (Onboard)";
+                case 0x0C: return "SODIMM";
+                case 0x0D: return "SRIMM";
+                default: return "DIMM";
+            }
+        }
+
+        public static string CleanSerialNumber(string raw)
+        {
+            string s = (raw ?? "").Trim();
+            if (s.Length < 3) return "";
+            string up = s.ToUpperInvariant();
+            if (up == "00000000" || up == "FFFFFFFF" || up == "UNKNOWN" || up == "NO DIMM"
+                || up == "SERNUM" || up == "NONE" || up == "N/A" || up == "NOT SPECIFIED"
+                || up.Contains("TO BE FILLED") || up == "123456789" || up == "000000000000")
+                return "";
+            return s;
+        }
+
+        public static string CheckWindowsMemoryDiagnosticHistory(int maxDays = 90)
+        {
+            if (DetectWinPe()) return "";
+            try
+            {
+                DateTime cutoff = DateTime.Now.AddDays(-maxDays);
+                using (EventLog log = new EventLog("System"))
+                {
+                    for (int i = log.Entries.Count - 1; i >= 0; i--)
+                    {
+                        EventLogEntry entry = log.Entries[i];
+                        if (entry.TimeGenerated < cutoff) break;
+                        if (entry.Source.IndexOf("MemoryDiagnostics-Results", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            long eid = entry.InstanceId & 0xFFFF;
+                            string st = (eid == 1102 || eid == 1202 || (entry.Message ?? "").IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0)
+                                ? "PHÁT HIỆN LỖI"
+                                : "ĐẠT (0 lỗi)";
+                            return string.Format("Windows Memory Diagnostic ({0:dd/MM/yyyy HH:mm}): {1} (Event ID {2})", entry.TimeGenerated, st, eid);
+                        }
+                    }
+                }
+            }
+            catch { }
+            return "";
         }
 
         public static List<string> CheckSmbiosSpdIntegrity(MemoryStatusInfo mem, List<RamStickInfo> sticks)

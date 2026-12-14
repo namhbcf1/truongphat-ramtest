@@ -40,6 +40,9 @@ namespace RamTestPro
         public double DurationSeconds;
         public bool UsedAwe;
         public SpdDecodeResult SpdDump;
+        public DimmLocateResult DimmLocate;
+        public ThermalAnalysis ThermalSummary;
+        public List<ThermalSample> ThermalSamples;
     }
 
     /// <summary>
@@ -53,7 +56,7 @@ namespace RamTestPro
         public const string CollectorUrl = BaseUrl + "/v1/events";
         public const string ReportsUrl = BaseUrl + "/v1/reports";
         public const string DashboardUrl = BaseUrl + "/";
-        public const string AppVersion = "2.1.0";
+        public const string AppVersion = "2.2.0";
 
         private static int _osBuild = 0;
         private static string _model;
@@ -448,6 +451,44 @@ namespace RamTestPro
                     sb.Append("]},");
                 }
 
+                // Optional Physical -> Channel/Rank/Bank/Row DIMM Locate
+                if (ctx.DimmLocate != null)
+                {
+                    var dl = ctx.DimmLocate;
+                    sb.AppendFormat(inv, "\"dimm_locate\":{{\"profile\":\"{0}\",\"applicable\":{1},\"ch_a\":{2},\"ch_b\":{3},\"r0\":{4},\"r1\":{5},\"dom_ch\":{6},\"dom_r\":{7},\"share\":{8:0.00},\"conf\":\"{9}\",\"conf_col\":\"{10}\",\"suspect\":\"{11}\",\"verdict\":\"{12}\"}},",
+                        JsonEscape(CleanText(dl.ProfileName, 96, "")),
+                        dl.Applicable ? "true" : "false",
+                        dl.ChannelCounts[0], dl.ChannelCounts[1],
+                        dl.RankCounts[0], dl.RankCounts[1],
+                        dl.DominantChannel, dl.DominantRank, dl.DominantShare,
+                        JsonEscape(dl.Confidence), JsonEscape(dl.ConfidenceColor),
+                        JsonEscape(dl.SuspectStick != null ? (dl.SuspectStick.DeviceLocator + " · " + dl.SuspectStick.Manufacturer + " " + dl.SuspectStick.PartNumber) : ""),
+                        JsonEscape(CleanText(dl.Verdict, 240, "")));
+                }
+
+                // Optional Thermal & Voltage telemetry (downsampled to <= 40 points)
+                if (ctx.ThermalSummary != null)
+                {
+                    var th = ctx.ThermalSummary;
+                    Func<double, string> numOrNull = v => double.IsNaN(v) ? "null" : v.ToString("0.00", inv);
+                    sb.AppendFormat(inv, "\"thermal\":{{\"source\":\"{0}\",\"cls\":\"{1}\",\"col\":\"{2}\",\"verdict\":\"{3}\",\"cpu_min\":{4},\"cpu_max\":{5},\"ram_min\":{6},\"ram_max\":{7},\"vcore_max\":{8},\"vdimm_max\":{9},\"pts\":[",
+                        JsonEscape(CleanText(th.Source, 64, "")),
+                        JsonEscape(th.Classification), JsonEscape(th.ClassColor),
+                        JsonEscape(CleanText(th.Verdict, 240, "")),
+                        numOrNull(th.CpuMin), numOrNull(th.CpuMax),
+                        numOrNull(th.RamMin), numOrNull(th.RamMax),
+                        numOrNull(th.VcoreMax), numOrNull(th.VdimmMax));
+                    var pts = ThermalMonitor.Downsample(ctx.ThermalSamples, 40);
+                    for (int i = 0; i < pts.Count; i++)
+                    {
+                        if (i > 0) sb.Append(",");
+                        var pt = pts[i];
+                        sb.AppendFormat(inv, "{{\"s\":{0:0.0},\"c\":{1},\"r\":{2},\"e\":{3}}}",
+                            pt.Seconds, numOrNull(pt.CpuTempC), numOrNull(pt.RamTempC), pt.CumulativeErrors);
+                    }
+                    sb.Append("]},");
+                }
+
                 // WHEA messages
                 sb.Append("\"whea_messages\":[");
                 if (ctx.Whea != null && ctx.Whea.RecentMessages != null)
@@ -550,6 +591,8 @@ namespace RamTestPro
         }
     }
 }
+
+
 
 
 

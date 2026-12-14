@@ -23,6 +23,11 @@ namespace RamTestPro
         private ShareReportResult _lastCloudReport;
         private bool _lastRunStopped;
         private SpdDecodeResult _currentSpdDump;
+        private readonly ThermalMonitor _thermalMonitor = new ThermalMonitor();
+        private DimmLocateResult _lastDimmLocate;
+        private ThermalAnalysis _lastThermalAnalysis;
+        private List<ThermalSample> _lastThermalSamples = new List<ThermalSample>();
+        private readonly bool _winPeAuto;
 
         private readonly List<Button> _navButtons = new List<Button>();
         private readonly List<Panel> _pages = new List<Panel>();
@@ -62,7 +67,15 @@ namespace RamTestPro
         private Button _btnSpdFixCrc;
         private Button _btnSpdSyncPcb;
 
-        // Page 3: Thermal Probe
+        // Page 3: Thermal & Voltage Monitor
+        private Label _lblThermCpu;
+        private Label _lblThermRam;
+        private Label _lblThermVolt;
+        private Label _lblThermClass;
+        private TextBox _txtThermVerdict;
+        private ThermalChartPanel _thermalChart;
+
+        // Page 4: Thermal Probe
         private Button _btnProbeStart;
         private Button _btnProbeStop;
         private CheckBox _chkGeiger;
@@ -93,9 +106,12 @@ namespace RamTestPro
         private TextBox _txtLog;
         private DataGridView _gridErrors;
 
-        public MainForm()
+        public MainForm() : this(false) { }
+
+        public MainForm(bool winPeAuto)
         {
-            Text = "RamTest Pro v" + Updater.CurrentVersion + " — TRUONGPHAT";
+            _winPeAuto = winPeAuto;
+            Text = "RamTest Pro v" + Updater.CurrentVersion + " — TRUONGPHAT" + (winPeAuto ? " [WinPE Boot]" : "");
             Size = new Size(1240, 780);
             MinimumSize = new Size(1060, 680);
             StartPosition = FormStartPosition.CenterScreen;
@@ -122,6 +138,19 @@ namespace RamTestPro
                 _txtLog.AppendText("[HỘP ĐEN BSOD] " + bsodNote + Environment.NewLine);
                 Shown += (s, e) => MessageBox.Show(bsodNote, "Hộp đen phát hiện BSOD lần test trước", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
+
+            if (_winPeAuto)
+            {
+                _cmbLoopMode.SelectedIndex = 1; // 1 full comprehensive pass in WinPE (~97-99% RAM)
+                Shown += (s, e) =>
+                {
+                    var t = new System.Windows.Forms.Timer { Interval = 1800 };
+                    t.Tick += (ts, te) => { t.Stop(); t.Dispose(); OnStartClick(this, EventArgs.Empty); };
+                    t.Start();
+                };
+            }
+            FormClosed += (s, e) => { _thermalMonitor.Dispose(); };
+            RefreshThermalSnapshotOnce();
         }
 
         private void AutoEnsureAwePrivilege()
@@ -187,16 +216,17 @@ namespace RamTestPro
             brandPanel.Controls.Add(lblVer);
             brandPanel.Controls.Add(lblBrand);
 
-            var navFlow = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, RowCount = 8, AutoSize = true, Padding = new Padding(0, 8, 0, 0) };
+            var navFlow = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, RowCount = 9, AutoSize = true, Padding = new Padding(0, 6, 0, 0) };
             navFlow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
 
             string[] navNames = {
                 "  ⚡  Tổng quan",
-                "  🧩  Sơ đồ RAM",
+                "  🧩  Sơ đồ && Kênh",
                 "  🧬  SPD / FW Lab",
+                "  🌡️  Nhiệt && Áp",
                 "  🔥  Dò mặt lỗi",
                 "  📊  Hiệu năng",
-                "  🛡️  Cứu Onboard",
+                "  💿  USB Boot && Cứu",
                 "  🖥️  Phần cứng",
                 "  📋  Nhật ký"
             };
@@ -204,7 +234,7 @@ namespace RamTestPro
             for (int i = 0; i < navNames.Length; i++)
             {
                 int idx = i;
-                navFlow.RowStyles.Add(new RowStyle(SizeType.Absolute, 42f));
+                navFlow.RowStyles.Add(new RowStyle(SizeType.Absolute, 39f));
                 var btn = new Button
                 {
                     Text = navNames[i],
@@ -290,6 +320,7 @@ namespace RamTestPro
             _pages.Add(BuildDashboardPage());
             _pages.Add(BuildPcbPage());
             _pages.Add(BuildSpdLabPage());
+            _pages.Add(BuildThermalMonitorPage());
             _pages.Add(BuildThermalProbePage());
             _pages.Add(BuildLatencyBenchmarkPage());
             _pages.Add(BuildOnboardRescuePage());
@@ -318,7 +349,7 @@ namespace RamTestPro
                 _navButtons[i].ForeColor = (i == index) ? Theme.TextPrimary : Theme.TextMuted;
                 _navButtons[i].Invalidate();
             }
-            if (index == 5) RefreshBadMemoryView();
+            if (index == 6) RefreshBadMemoryView();
         }
 
         private Panel BuildDashboardPage()
@@ -730,6 +761,90 @@ namespace RamTestPro
             }
         }
 
+        private Panel BuildThermalMonitorPage()
+        {
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.BgDark, ColumnCount = 1, RowCount = 4 };
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 106f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 58f));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 68f));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 32f));
+
+            var kpiRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, Margin = new Padding(0, 0, 0, 8), Padding = new Padding(0) };
+            for (int i = 0; i < 4; i++) kpiRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
+            kpiRow.Controls.Add(CreateStatCard("NHIỆT CPU", "--", Theme.AccentAmber, out _lblThermCpu), 0, 0);
+            kpiRow.Controls.Add(CreateStatCard("NHIỆT RAM", "--", Theme.AccentCyan, out _lblThermRam), 1, 0);
+            kpiRow.Controls.Add(CreateStatCard("VCORE / VDIMM", "--", Theme.AccentBlue, out _lblThermVolt), 2, 0);
+            kpiRow.Controls.Add(CreateStatCard("PHÂN LOẠI NHIỆT", "Chưa test", Theme.AccentGreen, out _lblThermClass), 3, 0);
+            root.Controls.Add(kpiRow, 0, 0);
+
+            var barCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(4, 0, 4, 8), Padding = new Padding(12, 8, 12, 8) };
+            var f = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
+            var btnRead = CreateActionButton("↻ Đọc cảm biến", new Size(134, 34), Theme.AccentBlue);
+            btnRead.Click += (s, e) => RefreshThermalSnapshotOnce();
+            var btnDemoHeat = CreateActionButton("🧪 Mẫu lỗi do nhiệt", new Size(156, 34), Color.FromArgb(146, 64, 14));
+            btnDemoHeat.Click += (s, e) =>
+            {
+                _lastThermalSamples = ThermalMonitor.CreateDemoHeatFault();
+                _lastThermalAnalysis = ThermalMonitor.Analyze(_lastThermalSamples, "Demo (LibreHardwareMonitor)");
+                RenderThermalUi(_lastThermalSamples[_lastThermalSamples.Count - 1], _lastThermalAnalysis);
+            };
+            var btnLhm = CreateActionButton("↗ LibreHardwareMonitor (Đọc nhiệt RAM)", new Size(255, 34), Color.FromArgb(51, 65, 85));
+            btnLhm.Click += (s, e) => SpdAnalyzer.LaunchExternalOrUrl("https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases", "LibreHardwareMonitor.exe");
+            f.Controls.AddRange(new Control[] { btnRead, btnDemoHeat, btnLhm });
+            barCard.Controls.Add(f);
+            root.Controls.Add(barCard, 0, 1);
+
+            var chartCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(4, 0, 4, 8) };
+            _thermalChart = new ThermalChartPanel { Dock = DockStyle.Fill };
+            chartCard.Controls.Add(_thermalChart);
+            root.Controls.Add(chartCard, 0, 2);
+
+            var verdCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(4, 0, 4, 0) };
+            var lblV = new Label { Text = "Phân tích tương quan Nhiệt độ ↔ Lỗi (Phân biệt Lỗi do Nóng vs Chip Chết)", Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), ForeColor = Theme.AccentCyan, Dock = DockStyle.Top, Height = 24 };
+            _txtThermVerdict = new TextBox
+            {
+                Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
+                BackColor = Theme.CardBg, ForeColor = Theme.TextPrimary, Font = new Font("Segoe UI", 9.3f), BorderStyle = BorderStyle.None,
+                Text = "Nhiệt độ & điện áp được ghi tự động trong suốt quá trình test RAM.\r\n• Nếu lỗi chỉ xuất hiện khi nhiệt tăng cao -> Lỗi do NHIỆT (marginal / tRFC / tản nhiệt).\r\n• Nếu lỗi xuất hiện ngay từ đầu khi RAM còn nguội -> Lỗi CỨNG (hỏng chip/cell vật lý)."
+            };
+            verdCard.Controls.Add(_txtThermVerdict);
+            verdCard.Controls.Add(lblV);
+            root.Controls.Add(verdCard, 0, 3);
+
+            return root;
+        }
+
+        private void RefreshThermalSnapshotOnce()
+        {
+            string src;
+            var s = ThermalMonitor.ReadOnce(out src);
+            var a = new ThermalAnalysis { Source = string.IsNullOrEmpty(src) ? "Không có cảm biến" : src, Classification = "Sẵn sàng", ClassColor = "muted" };
+            a.Verdict = string.IsNullOrEmpty(src)
+                ? "WMI chưa trả cảm biến nhiệt (laptop/mainboard ẩn ACPI). Hãy mở LibreHardwareMonitor (bật WMI) để đọc nhiệt từng thanh RAM & điện áp Vcore/VDIMM."
+                : ("Đang đọc cảm biến từ: " + src + ". Khi bấm Bắt đầu test, biểu đồ nhiệt độ & lỗi sẽ tự động vẽ theo thời gian thực.");
+            RenderThermalUi(s, a);
+        }
+
+        private void RenderThermalUi(ThermalSample s, ThermalAnalysis a)
+        {
+            if (s != null)
+            {
+                _lblThermCpu.Text = double.IsNaN(s.CpuTempC) ? "N/A" : string.Format("{0:0.0} °C", s.CpuTempC);
+                _lblThermRam.Text = double.IsNaN(s.RamTempC) ? "N/A" : string.Format("{0:0.0} °C", s.RamTempC);
+                string vc = double.IsNaN(s.VcoreV) ? "--" : string.Format("{0:0.00}V", s.VcoreV);
+                string vd = double.IsNaN(s.VdimmV) ? "--" : string.Format("{0:0.00}V", s.VdimmV);
+                _lblThermVolt.Text = vc + " / " + vd;
+            }
+            if (a != null)
+            {
+                _lblThermClass.Text = a.Classification;
+                _lblThermClass.ForeColor = a.ClassColor == "ok" ? Theme.AccentGreen : (a.ClassColor == "err" ? Theme.AccentRed : (a.ClassColor == "warn" ? Theme.AccentAmber : Theme.TextMuted));
+                _txtThermVerdict.Text = "Nguồn: " + a.Source + Environment.NewLine + a.Verdict;
+            }
+            _thermalChart.SetSamples(_lastThermalSamples);
+        }
+
         private Panel BuildThermalProbePage()
         {
             var root = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.BgDark, ColumnCount = 1, RowCount = 2 };
@@ -812,36 +927,100 @@ namespace RamTestPro
         {
             var root = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.BgDark, ColumnCount = 1, RowCount = 3 };
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 66f));
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 50f));
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 50f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 134f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 60f));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
-            var topCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10), Padding = new Padding(14, 10, 14, 10) };
+            // Row 0: WinPE Boot USB / ISO Builder (~97-99% RAM coverage)
+            var peCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10), Padding = new Padding(14, 10, 14, 10), AccentBarColor = Theme.AccentCyan };
+            var peGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
+            peGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            peGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 24f));
+            peGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 42f));
+            peGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+
+            var lblPeTitle = new Label
+            {
+                Text = "💿 Tạo USB Boot WinPE (Phủ 97–99% RAM, tự chạy khi khởi động — khắc phục giới hạn 85–90% trong Windows)",
+                Dock = DockStyle.Fill, ForeColor = Theme.AccentCyan, Font = new Font("Segoe UI", 9.6f, FontStyle.Bold), AutoEllipsis = true
+            };
+            var lblPeInfo = new Label
+            {
+                Text = (WinPeBuilder.IsAdkInstalled ? "✓ Đã phát hiện Windows ADK + WinPE add-on trên máy — sẵn sàng đóng gói USB/ISO!" : "⚠ Máy chưa cài Windows ADK + WinPE add-on (cần cài 1 lần). Bộ công cụ xuất ra gồm script tạo USB/ISO tự động + hướng dẫn Ventoy/PCMemTest."),
+                Dock = DockStyle.Fill, ForeColor = WinPeBuilder.IsAdkInstalled ? Theme.AccentGreen : Theme.AccentAmber, Font = new Font("Segoe UI", 8.8f), AutoEllipsis = true
+            };
+            var fPe = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
+            var btnMakeKit = CreateActionButton("💿 Xuất bộ tạo USB WinPE", new Size(185, 34), Theme.AccentBlue);
+            btnMakeKit.Click += OnCreateWinPeKitClick;
+            var btnAdk = CreateActionButton("↗ Tải Windows ADK", new Size(146, 34), Color.FromArgb(51, 65, 85));
+            btnAdk.Click += (s, e) => SpdAnalyzer.LaunchExternalOrUrl(WinPeBuilder.AdkUrl);
+            var btnVentoy = CreateActionButton("↗ Ventoy (Đa Boot)", new Size(142, 34), Color.FromArgb(51, 65, 85));
+            btnVentoy.Click += (s, e) => SpdAnalyzer.LaunchExternalOrUrl(WinPeBuilder.VentoyUrl);
+            var btnPcm = CreateActionButton("↗ PCMemTest UEFI (~100%)", new Size(175, 34), Color.FromArgb(15, 118, 110));
+            btnPcm.Click += (s, e) => SpdAnalyzer.LaunchExternalOrUrl(WinPeBuilder.PcMemTestUrl);
+            fPe.Controls.AddRange(new Control[] { btnMakeKit, btnAdk, btnVentoy, btnPcm });
+
+            peGrid.Controls.Add(lblPeTitle, 0, 0);
+            peGrid.Controls.Add(lblPeInfo, 0, 1);
+            peGrid.Controls.Add(fPe, 0, 2);
+            peCard.Controls.Add(peGrid);
+            root.Controls.Add(peCard, 0, 0);
+
+            // Row 1: Onboard Rescue Action Bar
+            var topCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10), Padding = new Padding(14, 8, 14, 8) };
             var f = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight };
-            _lblBadMemCount = new Label { Text = "Trang PFN lỗi: 0", Font = new Font("Segoe UI", 10.5f, FontStyle.Bold), ForeColor = Theme.AccentAmber, AutoSize = true, Margin = new Padding(0, 9, 18, 0) };
-            var btnSaveBat = CreateActionButton("💾  Xuất CachLy_RAM_Hong.bat", new Size(230, 34), Theme.AccentBlue);
+            _lblBadMemCount = new Label { Text = "Trang PFN lỗi: 0", Font = new Font("Segoe UI", 10f, FontStyle.Bold), ForeColor = Theme.AccentAmber, AutoSize = true, Margin = new Padding(0, 8, 16, 0) };
+            var btnSaveBat = CreateActionButton("💾 Xuất CachLy_RAM_Hong.bat", new Size(215, 34), Theme.AccentBlue);
             btnSaveBat.Click += OnSaveBadMemBat;
-            var btnRefreshCur = CreateActionButton("🔍  Quét {badmemory}", new Size(170, 34), Color.FromArgb(51, 65, 85));
+            var btnRefreshCur = CreateActionButton("🔍 Quét {badmemory}", new Size(160, 34), Color.FromArgb(51, 65, 85));
             btnRefreshCur.Click += (s, e) => { _txtBadMemCurrent.Text = AweMemoryManager.QueryCurrentBadMemoryList(); };
             f.Controls.AddRange(new Control[] { _lblBadMemCount, btnSaveBat, btnRefreshCur });
             topCard.Controls.Add(f);
-            root.Controls.Add(topCard, 0, 0);
+            root.Controls.Add(topCard, 0, 1);
 
-            var scriptCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10) };
-            var lblS = new Label { Text = "Script bcdedit {badmemory}", Font = new Font("Segoe UI", 9.8f, FontStyle.Bold), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 26 };
-            _txtBadMemScript = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Theme.SidebarBg, ForeColor = Theme.AccentGreen, Font = new Font("Consolas", 9.5f), BorderStyle = BorderStyle.None };
+            // Row 2: Side-by-side Script + Current State
+            var split = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+            split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55f));
+            split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45f));
+
+            var scriptCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 8, 0) };
+            var lblS = new Label { Text = "Script bcdedit {badmemory} (Cách ly RAM Onboard)", Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 24 };
+            _txtBadMemScript = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Theme.SidebarBg, ForeColor = Theme.AccentGreen, Font = new Font("Consolas", 9.2f), BorderStyle = BorderStyle.None };
             scriptCard.Controls.Add(_txtBadMemScript);
             scriptCard.Controls.Add(lblS);
-            root.Controls.Add(scriptCard, 0, 1);
+            split.Controls.Add(scriptCard, 0, 0);
 
-            var curCard = new RoundedCard { Dock = DockStyle.Fill };
-            var lblC = new Label { Text = "Trạng thái {badmemory} hiện tại", Font = new Font("Segoe UI", 9.8f, FontStyle.Bold), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 26 };
-            _txtBadMemCurrent = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Theme.SidebarBg, ForeColor = Theme.TextPrimary, Font = new Font("Consolas", 9.5f), BorderStyle = BorderStyle.None };
+            var curCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(4, 0, 0, 0) };
+            var lblC = new Label { Text = "Trạng thái {badmemory} hiện tại", Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 24 };
+            _txtBadMemCurrent = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Theme.SidebarBg, ForeColor = Theme.TextPrimary, Font = new Font("Consolas", 9.2f), BorderStyle = BorderStyle.None };
             curCard.Controls.Add(_txtBadMemCurrent);
             curCard.Controls.Add(lblC);
-            root.Controls.Add(curCard, 0, 2);
+            split.Controls.Add(curCard, 1, 0);
 
+            root.Controls.Add(split, 0, 2);
             return root;
+        }
+
+        private void OnCreateWinPeKitClick(object sender, EventArgs e)
+        {
+            using (var fbd = new FolderBrowserDialog { Description = "Chọn thư mục xuất bộ tạo USB Boot WinPE RamTest Pro" })
+            {
+                fbd.SelectedPath = AppDomain.CurrentDomain.BaseDirectory;
+                if (fbd.ShowDialog() != DialogResult.OK) return;
+                try
+                {
+                    string outDir = Path.Combine(fbd.SelectedPath, "RamTestPro_WinPE_Kit");
+                    WinPeBuilder.CreateKit(outDir);
+                    MessageBox.Show(
+                        "Đã xuất bộ tạo USB Boot WinPE tại:\n" + outDir + "\n\nChạy chuột phải 'Tao_USB_WinPE_RamTestPro.cmd' → Run as administrator để tạo USB hoặc ISO (chạy được với Ventoy kèm PCMemTest UEFI).",
+                        "Bộ tạo USB Boot WinPE", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    try { Process.Start("explorer.exe", outDir); } catch { }
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Lỗi xuất bộ WinPE: " + ex.Message, "RamTest Pro", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
         }
 
         private Panel BuildHardwarePage()
@@ -915,6 +1094,7 @@ namespace RamTestPro
             _gridErrors.Columns.Add("Pattern", "Bài test");
             _gridErrors.Columns.Add("VAddr", "Địa chỉ ảo");
             _gridErrors.Columns.Add("PAddr", "Vật lý (AWE)");
+            _gridErrors.Columns.Add("Coord", "Kênh / Rank / Row");
             _gridErrors.Columns.Add("Xor", "XOR");
             _gridErrors.Columns.Add("Flip", "Lật bit");
             _gridErrors.Columns.Add("Bits", "Bit");
@@ -1044,11 +1224,19 @@ namespace RamTestPro
 
             _engine.OnErrorFound += err => SafeUi(() =>
             {
+                string coordTxt = "--";
+                if (err.HasPhysicalAddress)
+                {
+                    bool ddr5 = _sticks != null && _sticks.Exists(st => (st.MemoryType ?? "").ToUpperInvariant().Contains("DDR5"));
+                    var c = AddressMapper.Decode(err.PhysicalAddress, AddressMapper.DetectFamily(_machine != null ? _machine.CpuName : ""), ddr5);
+                    coordTxt = c.ShortText;
+                }
                 _gridErrors.Rows.Add(
                     err.Timestamp.ToString("HH:mm:ss"),
                     err.PatternName,
                     string.Format("0x{0:X16}", err.VirtualAddress),
                     err.HasPhysicalAddress ? string.Format("0x{0:X12}", err.PhysicalAddress) : "N/A",
+                    coordTxt,
                     string.Format("0x{0:X16}", err.XorMask),
                     err.FlipDirection,
                     err.FaultyBitsText,
@@ -1056,15 +1244,30 @@ namespace RamTestPro
                 );
                 UpdateVisualDiagnostics(true);
             });
+
+            _thermalMonitor.OnSample += smp => SafeUi(() =>
+            {
+                _lastThermalSamples = _thermalMonitor.Snapshot();
+                _lastThermalAnalysis = ThermalMonitor.Analyze(_lastThermalSamples, _thermalMonitor.SourceName);
+                RenderThermalUi(smp, _lastThermalAnalysis);
+            });
         }
 
         private void UpdateVisualDiagnostics(bool testing)
         {
             var diag = _engine.AnalyzeErrors(_lastWhea, _sticks.Count);
+            _lastDimmLocate = AddressMapper.Locate(_engine.Errors, _sticks, _machine != null ? _machine.CpuName : "");
             _pcbPanel.UpdateLanes(diag.LaneErrorCounts, testing, _sticks.Count > 1);
             _bitMatrix.SetMask(diag.CombinedXorMask);
 
             var lines = new List<string> { diag.Verdict };
+            if (_lastDimmLocate != null && _lastDimmLocate.ErrorsWithPhysical > 0)
+            {
+                lines.Add(string.Format("[Giải mã Kênh/Rank/Row · {0}] {1}", _lastDimmLocate.Confidence, _lastDimmLocate.Verdict));
+                lines.Add(string.Format("  • Hồ sơ IMC: {0}  |  Kênh A: {1} · Kênh B: {2}  |  Rank 0: {3} · Rank 1: {4}",
+                    _lastDimmLocate.ProfileName, _lastDimmLocate.ChannelCounts[0], _lastDimmLocate.ChannelCounts[1],
+                    _lastDimmLocate.RankCounts[0], _lastDimmLocate.RankCounts[1]));
+            }
             lines.AddRange(diag.Details);
             if (diag.Recommendations.Count > 0)
             {
@@ -1102,6 +1305,8 @@ namespace RamTestPro
 
             _cts = new CancellationTokenSource();
             string caseId = _txtCaseId != null ? _txtCaseId.Text.Trim() : "";
+            _lastThermalSamples = new List<ThermalSample>();
+            _thermalMonitor.Start(() => _engine.Errors.Count, 2000);
             try
             {
                 // totalMB = 0 purges Windows Standby Cache & claims MAX 100% free physical RAM!
@@ -1151,6 +1356,11 @@ namespace RamTestPro
             }
             finally
             {
+                _thermalMonitor.Stop();
+                _lastThermalSamples = _thermalMonitor.Snapshot();
+                _lastThermalAnalysis = ThermalMonitor.Analyze(_lastThermalSamples, _thermalMonitor.SourceName);
+                if (_lastThermalSamples.Count > 0)
+                    RenderThermalUi(_lastThermalSamples[_lastThermalSamples.Count - 1], _lastThermalAnalysis);
                 _btnStart.Enabled = true;
                 _btnStop.Enabled = false;
             }
@@ -1279,7 +1489,10 @@ namespace RamTestPro
                 AvgSpeedMBps = _engine.LastAverageSpeedMBps,
                 DurationSeconds = _lastElapsed.TotalSeconds,
                 UsedAwe = _engine.LastRunUsedAwe,
-                SpdDump = _currentSpdDump
+                SpdDump = _currentSpdDump,
+                DimmLocate = _lastDimmLocate,
+                ThermalSummary = _lastThermalAnalysis,
+                ThermalSamples = _lastThermalSamples
             };
         }
 
@@ -1327,7 +1540,8 @@ namespace RamTestPro
                 _engine.Errors, _engine.PatternResults,
                 _engine.LastBenchmark, _engine.LastLatencyLadder,
                 _lastTestedMB, _lastElapsed, _engine.LastAverageSpeedMBps, _engine.LastRunUsedAwe,
-                caseId, _engine.LastReclaimedMB, _previousRun, _currentSpdDump);
+                caseId, _engine.LastReclaimedMB, _previousRun, _currentSpdDump,
+                _lastDimmLocate, _lastThermalAnalysis, _lastThermalSamples);
             MessageBox.Show("Đã xuất: " + path, "RamTest Pro", MessageBoxButtons.OK, MessageBoxIcon.Information);
             try { Process.Start(path); } catch { }
         }

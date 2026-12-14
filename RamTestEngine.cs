@@ -1339,9 +1339,10 @@ namespace RamTestPro
 
             if (scenario == 0)
             {
-                Log("[DEMO] Kịch bản 1: Lỗi 1 chip C1 (2 mặt Rank 0/1) với địa chỉ vật lý AWE.");
-                for (int i = 0; i < 6; i++)
-                    addDemo("Own Address (Demo C1)", baseVa + (ulong)(i * 4096), basePa + (ulong)(i * 4096), 0xAAAAAAAAAAAAAAAAUL, 0xAAAAAAAAAAAAAAAAUL ^ (1UL << (i % 4)));
+                Log("[DEMO] Kịch bản 1: Lỗi 1 chip C1 (Kênh A · 2 mặt Rank 0/1) với địa chỉ vật lý AWE.");
+                var demoPas = AddressMapper.GenerateAddressesOnChannel(MemControllerFamily.IntelCore12to14, true, 0, 8, basePa);
+                for (int i = 0; i < demoPas.Count; i++)
+                    addDemo("Own Address (Demo C1)", baseVa + (ulong)(i * 4096), demoPas[i], 0xAAAAAAAAAAAAAAAAUL, 0xAAAAAAAAAAAAAAAAUL ^ (1UL << (i % 4)));
             }
             else if (scenario == 1)
             {
@@ -1458,7 +1459,10 @@ namespace RamTestPro
             string caseId = "",
             long reclaimedMB = 0,
             TestHistoryEntry previousRun = null,
-            SpdDecodeResult spdDump = null)
+            SpdDecodeResult spdDump = null,
+            DimmLocateResult dimmLocate = null,
+            ThermalAnalysis thermal = null,
+            List<ThermalSample> thermalSamples = null)
         {
             string safeCase = string.IsNullOrWhiteSpace(caseId) ? "" : ("_" + System.Text.RegularExpressions.Regex.Replace(caseId.Trim(), @"[^a-zA-Z0-9_-]", ""));
             string fileName = string.Format("BaoCao_RAM{0}_{1:yyyyMMdd_HHmmss}.html", safeCase, DateTime.Now);
@@ -1592,6 +1596,70 @@ namespace RamTestPro
                     sb.AppendLine("<p class='warn'>⚠ [Linter] " + System.Net.WebUtility.HtmlEncode(lw) + "</p>");
             }
             sb.AppendLine("</div>");
+
+            // Physical Address -> Channel / Rank / Bank / Row DIMM Locator Card
+            if (dimmLocate != null && (dimmLocate.ErrorsWithPhysical > 0 || !string.IsNullOrEmpty(dimmLocate.Verdict)))
+            {
+                sb.AppendLine("<div class='card'><h2>Định vị Kênh / Rank / Bank / Row (Giải mã địa chỉ vật lý → DIMM)</h2>");
+                sb.AppendLine(string.Format("<p><b>Hồ sơ IMC:</b> {0} • <b>Độ tin cậy:</b> <span class='{1}'>{2}</span> • <b>Kênh A / B:</b> {3} / {4} • <b>Rank 0 / 1:</b> {5} / {6}</p>",
+                    System.Net.WebUtility.HtmlEncode(dimmLocate.ProfileName),
+                    dimmLocate.ConfidenceColor == "ok" ? "ok" : (dimmLocate.ConfidenceColor == "err" ? "err" : "warn"),
+                    System.Net.WebUtility.HtmlEncode(dimmLocate.Confidence),
+                    dimmLocate.ChannelCounts[0], dimmLocate.ChannelCounts[1],
+                    dimmLocate.RankCounts[0], dimmLocate.RankCounts[1]));
+                sb.AppendLine("<p class='" + (dimmLocate.ConfidenceColor == "err" ? "err" : "warn") + "'>" + System.Net.WebUtility.HtmlEncode(dimmLocate.Verdict) + "</p>");
+                sb.AppendLine("</div>");
+            }
+
+            // Thermal & Voltage Analysis Card
+            if (thermal != null && thermal.SampleCount > 0)
+            {
+                sb.AppendLine("<div class='card'><h2>Nhiệt độ &amp; Điện áp trong lúc test (Phân biệt Lỗi Nóng vs Lỗi Cứng)</h2>");
+                string tCss = thermal.ClassColor == "ok" ? "ok" : (thermal.ClassColor == "err" ? "err" : "warn");
+                sb.AppendLine(string.Format("<p><b>Nguồn cảm biến:</b> {0} • <b>Phân loại:</b> <span class='{1}'>{2}</span> • <b>CPU:</b> {3} • <b>RAM:</b> {4} • <b>Vcore/VDIMM:</b> {5} / {6}</p>",
+                    System.Net.WebUtility.HtmlEncode(thermal.Source), tCss, System.Net.WebUtility.HtmlEncode(thermal.Classification),
+                    double.IsNaN(thermal.CpuMax) ? "--" : string.Format("{0:0}–{1:0}°C", thermal.CpuMin, thermal.CpuMax),
+                    double.IsNaN(thermal.RamMax) ? "--" : string.Format("{0:0}–{1:0}°C", thermal.RamMin, thermal.RamMax),
+                    double.IsNaN(thermal.VcoreMax) ? "--" : string.Format("{0:0.00}V", thermal.VcoreMax),
+                    double.IsNaN(thermal.VdimmMax) ? "--" : string.Format("{0:0.00}V", thermal.VdimmMax)));
+                sb.AppendLine("<p>" + System.Net.WebUtility.HtmlEncode(thermal.Verdict) + "</p>");
+                var pts = ThermalMonitor.Downsample(thermalSamples, 50);
+                if (pts.Count >= 2)
+                {
+                    double maxT = 70, minT = 25, maxS = Math.Max(1, pts[pts.Count - 1].Seconds);
+                    long maxE = 1;
+                    foreach (var p in pts)
+                    {
+                        if (!double.IsNaN(p.CpuTempC) && p.CpuTempC > maxT) maxT = p.CpuTempC;
+                        if (!double.IsNaN(p.RamTempC) && p.RamTempC > maxT) maxT = p.RamTempC;
+                        if (p.CumulativeErrors > maxE) maxE = p.CumulativeErrors;
+                    }
+                    var cpuPoly = new StringBuilder();
+                    var ramPoly = new StringBuilder();
+                    var errPoly = new StringBuilder();
+                    var inv = System.Globalization.CultureInfo.InvariantCulture;
+                    foreach (var p in pts)
+                    {
+                        double x = 40 + (p.Seconds / maxS) * 760;
+                        double ye = 140 - (p.CumulativeErrors / (double)maxE) * 115;
+                        errPoly.AppendFormat(inv, "{0:0.0},{1:0.0} ", x, ye);
+                        if (!double.IsNaN(p.CpuTempC)) cpuPoly.AppendFormat(inv, "{0:0.0},{1:0.0} ", x, 140 - ((p.CpuTempC - minT) / Math.Max(1, maxT - minT)) * 115);
+                        if (!double.IsNaN(p.RamTempC)) ramPoly.AppendFormat(inv, "{0:0.0},{1:0.0} ", x, 140 - ((p.RamTempC - minT) / Math.Max(1, maxT - minT)) * 115);
+                    }
+                    sb.AppendLine("<svg width='100%' height='165' viewBox='0 0 840 165' xmlns='http://www.w3.org/2000/svg'>");
+                    sb.AppendLine("<rect x='40' y='20' width='760' height='120' fill='#0f172a' stroke='#2a3958'/>");
+                    if (errPoly.Length > 0 && pts[pts.Count - 1].CumulativeErrors > 0)
+                        sb.AppendLine("<polyline fill='none' stroke='#f87171' stroke-width='2.4' points='" + errPoly + "'/>");
+                    if (cpuPoly.Length > 0)
+                        sb.AppendLine("<polyline fill='none' stroke='#fbbf24' stroke-width='2.2' points='" + cpuPoly + "'/>");
+                    if (ramPoly.Length > 0)
+                        sb.AppendLine("<polyline fill='none' stroke='#38bdf8' stroke-width='2.4' points='" + ramPoly + "'/>");
+                    sb.AppendLine(string.Format("<text x='46' y='15' fill='#fbbf24' font-size='11'>● CPU °C</text><text x='118' y='15' fill='#38bdf8' font-size='11'>● RAM °C</text><text x='190' y='15' fill='#f87171' font-size='11'>● Lỗi tích lũy (max {0})</text>", maxE));
+                    sb.AppendLine(string.Format("<text x='40' y='156' fill='#94a3b8' font-size='10'>0s</text><text x='770' y='156' fill='#94a3b8' font-size='10'>{0:0}s</text>", maxS));
+                    sb.AppendLine("</svg>");
+                }
+                sb.AppendLine("</div>");
+            }
 
             // 2. Per-Test Results (all executed algorithms)
             sb.AppendLine("<div class='card'><h2>2. Chi tiết từng bài kiểm tra (" + (patternResults != null ? patternResults.Count : 0) + " lượt)</h2>");

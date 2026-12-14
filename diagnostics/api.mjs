@@ -105,6 +105,8 @@ function renderPublicReportPage(row, relatedRuns = []) {
   const details = Array.isArray(p.details) ? p.details : [];
   const spdWarns = Array.isArray(p.spd_warnings) ? p.spd_warnings : [];
   const spdDump = p.spd_dump && typeof p.spd_dump === 'object' ? p.spd_dump : null;
+  const dimmLoc = p.dimm_locate && typeof p.dimm_locate === 'object' ? p.dimm_locate : null;
+  const therm = p.thermal && typeof p.thermal === 'object' ? p.thermal : null;
   const wheaMsgs = Array.isArray(p.whea_messages) ? p.whea_messages : [];
   const bench = p.bench || {};
   const lat = Array.isArray(p.latency) ? p.latency : [];
@@ -198,6 +200,50 @@ function renderPublicReportPage(row, relatedRuns = []) {
       : ''
   }</div>`;
 
+  const dimmLocHtml = dimmLoc && (dimmLoc.ch_a + dimmLoc.ch_b > 0 || dimmLoc.verdict)
+    ? `<div class="card"><h2>Định vị Kênh / Rank / Bank / Row (Giải mã địa chỉ vật lý → DIMM)</h2>
+      <p><b>Hồ sơ IMC:</b> ${esc(dimmLoc.profile || '--')} · <b>Độ tin cậy:</b> <span class="${dimmLoc.conf_col === 'ok' ? 'ok' : (dimmLoc.conf_col === 'err' ? 'err' : 'warn')}">${esc(dimmLoc.conf || '--')}</span> · <b>Kênh A / B:</b> ${esc(dimmLoc.ch_a || 0)} / ${esc(dimmLoc.ch_b || 0)} · <b>Rank 0 / 1:</b> ${esc(dimmLoc.r0 || 0)} / ${esc(dimmLoc.r1 || 0)}</p>
+      <p class="${dimmLoc.conf_col === 'err' ? 'err' : 'warn'}">${esc(dimmLoc.verdict || '')}</p></div>`
+    : '';
+
+  let thermHtml = '';
+  if (therm) {
+    const pts = Array.isArray(therm.pts) ? therm.pts : [];
+    let svgTherm = '';
+    if (pts.length >= 2) {
+      let maxT = 70, minT = 25, maxE = 1, maxS = Math.max(1, Number(pts[pts.length - 1].s || 1));
+      pts.forEach(pt => {
+        if (pt.c != null && pt.c > maxT) maxT = pt.c;
+        if (pt.r != null && pt.r > maxT) maxT = pt.r;
+        if (pt.e > maxE) maxE = pt.e;
+      });
+      const cPts = [], rPts = [], ePts = [];
+      pts.forEach(pt => {
+        const x = (40 + (Number(pt.s || 0) / maxS) * 760).toFixed(1);
+        ePts.push(`${x},${(140 - (Number(pt.e || 0) / maxE) * 115).toFixed(1)}`);
+        if (pt.c != null) cPts.push(`${x},${(140 - ((pt.c - minT) / Math.max(1, maxT - minT)) * 115).toFixed(1)}`);
+        if (pt.r != null) rPts.push(`${x},${(140 - ((pt.r - minT) / Math.max(1, maxT - minT)) * 115).toFixed(1)}`);
+      });
+      svgTherm = `<svg width="100%" viewBox="0 0 840 165" xmlns="http://www.w3.org/2000/svg" style="margin-top:8px">
+        <rect x="40" y="20" width="760" height="120" fill="#0f172a" stroke="#243554"/>
+        ${pts[pts.length - 1].e > 0 ? `<polyline fill="none" stroke="#f87171" stroke-width="2.4" points="${ePts.join(' ')}"/>` : ''}
+        ${cPts.length >= 2 ? `<polyline fill="none" stroke="#fbbf24" stroke-width="2.2" points="${cPts.join(' ')}"/>` : ''}
+        ${rPts.length >= 2 ? `<polyline fill="none" stroke="#38bdf8" stroke-width="2.4" points="${rPts.join(' ')}"/>` : ''}
+        <text x="46" y="14" fill="#fbbf24" font-size="11">● CPU °C</text>
+        <text x="118" y="14" fill="#38bdf8" font-size="11">● RAM °C</text>
+        <text x="190" y="14" fill="#f87171" font-size="11">● Lỗi tích lũy (max ${maxE})</text>
+        <text x="40" y="156" fill="#94a3b8" font-size="10">0s</text>
+        <text x="772" y="156" fill="#94a3b8" font-size="10">${Math.round(maxS)}s</text>
+      </svg>`;
+    }
+    const cRange = therm.cpu_max != null ? `${Math.round(therm.cpu_min)}–${Math.round(therm.cpu_max)}°C` : '--';
+    const rRange = therm.ram_max != null ? `${Math.round(therm.ram_min)}–${Math.round(therm.ram_max)}°C` : '--';
+    const vTxt = `${therm.vcore_max != null ? Number(therm.vcore_max).toFixed(2) + 'V' : '--'} / ${therm.vdimm_max != null ? Number(therm.vdimm_max).toFixed(2) + 'V' : '--'}`;
+    thermHtml = `<div class="card"><h2>Nhiệt độ &amp; Điện áp trong lúc test (Phân biệt Lỗi Nóng vs Lỗi Cứng)</h2>
+      <p><b>Nguồn:</b> ${esc(therm.source || '--')} · <b>Phân loại:</b> <span class="${therm.col === 'ok' ? 'ok' : (therm.col === 'err' ? 'err' : 'warn')}">${esc(therm.cls || '--')}</span> · <b>CPU:</b> ${cRange} · <b>RAM:</b> ${rRange} · <b>Vcore/VDIMM:</b> ${vTxt}</p>
+      <p>${esc(therm.verdict || '')}</p>${svgTherm}</div>`;
+  }
+
   const wheaHtml = `<div class="card"><h2>Nhật ký phần cứng Windows (WHEA-Logger / ECC)</h2>${
     row.whea_errors > 0
       ? `<p class="err">Phát hiện ${row.whea_errors} sự kiện WHEA/ECC trong lúc kiểm tra:</p><pre>${esc(wheaMsgs.join('\n') || 'Có sự kiện WHEA trong Event Viewer (System).')}</pre>`
@@ -274,6 +320,8 @@ function renderPublicReportPage(row, relatedRuns = []) {
     ${details.map(d => `<p>${esc(d)}</p>`).join('')}
     ${recs.map(r => `<p class="warn">${esc(r)}</p>`).join('')}
   </div>
+  ${dimmLocHtml}
+  ${thermHtml}
   ${spdHtml}
   ${relatedHtml}
   <div class="card">
@@ -306,7 +354,7 @@ export async function handle(req, env, page) {
 
   if (req.method === 'GET' && path === '/v1/config') {
     return Response.json(
-      { latest_version: '2.1.0', notice: '', telemetry_enabled: true },
+      { latest_version: '2.2.0', notice: '', telemetry_enabled: true },
       { headers: HEADERS }
     );
   }
@@ -378,7 +426,7 @@ export async function handle(req, env, page) {
       .bind(
         shareCode,
         String(body.case_id || '').slice(0, 64),
-        String(body.version || '2.1.0').slice(0, 24),
+        String(body.version || '2.2.0').slice(0, 24),
         String(body.model || 'Windows PC').slice(0, 64),
         String(body.cpu || '').slice(0, 80),
         String(body.os || '').slice(0, 64),

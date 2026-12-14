@@ -27,16 +27,18 @@ namespace RamTestPro
                 MessageBox.Show("Ứng dụng gặp lỗi không mong muốn (đã gửi báo cáo lỗi):\n" + detail, "RamTest Pro", MessageBoxButtons.OK, MessageBoxIcon.Error);
             };
 
+            bool winPeAuto = false;
             if (args != null && args.Length > 0)
             {
                 if (args[0] == "--cli-smoke-test") return RunCliSmokeTest();
                 if (args[0] == "--test-report") return RunCloudflareTestReport();
                 if (args[0] == "--test-share") return RunCloudflareShareTest();
+                if (args[0] == "--winpe-auto") winPeAuto = true;
             }
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new MainForm());
+            Application.Run(new MainForm(winPeAuto));
             return 0;
         }
 
@@ -82,15 +84,18 @@ namespace RamTestPro
             }, false).GetAwaiter().GetResult();
             Console.WriteLine("Share PASS Report: {0} | Code={1} | Url={2}", resPass.Success ? "PASS" : "FAIL", resPass.Code, resPass.Url);
 
-            // 2) Upload a simulated FAIL report (Chip C1 fault + decoded SPD Dump + XOR error addresses + BadMemoryList)
+            // 2) Upload a simulated FAIL report (Chip C1 + Channel/Rank Locate + Heat Fault + SPD Dump)
             engine.InjectDemoScenario(0);
             var diagFail = engine.AnalyzeErrors(new WheaErrorSummary(), sticks.Count);
             var demoSpd = SpdAnalyzer.DecodeBytes(SpdAnalyzer.CreateSampleDdr4Spd(true), "Kingston_DDR4_3200_LoiCRC.bin");
+            var demoLocate = AddressMapper.Locate(engine.Errors, sticks, machine.CpuName);
+            var demoThermPts = ThermalMonitor.CreateDemoHeatFault();
+            var demoTherm = ThermalMonitor.Analyze(demoThermPts, "Demo (LibreHardwareMonitor)");
             var resFail = DiagnosticsReporter.UploadFullReportAsync(new FullReportContext
             {
                 CaseId = "TP-DEMO-FAIL-C1",
                 RunStatus = "FAIL",
-                ModeName = "∞ Không giới hạn · 22 bài (Demo C1 + SPD)",
+                ModeName = "∞ Không giới hạn · 22 bài (C1 + Kênh + Nhiệt + SPD)",
                 Machine = machine,
                 Memory = memAfter,
                 Sticks = sticks,
@@ -106,7 +111,10 @@ namespace RamTestPro
                 AvgSpeedMBps = engine.LastAverageSpeedMBps > 0 ? engine.LastAverageSpeedMBps : 14800.0,
                 DurationSeconds = 42.0,
                 UsedAwe = true,
-                SpdDump = demoSpd
+                SpdDump = demoSpd,
+                DimmLocate = demoLocate,
+                ThermalSummary = demoTherm,
+                ThermalSamples = demoThermPts
             }, false).GetAwaiter().GetResult();
             Console.WriteLine("Share FAIL Report: {0} | Code={1} | Url={2}", resFail.Success ? "PASS" : "FAIL", resFail.Code, resFail.Url);
 
@@ -172,12 +180,37 @@ namespace RamTestPro
                 && goodDec.CapacityMB == 16384 && goodDec.SpeedMTs == 3200 && spdDiffs.Count == 1;
             Console.WriteLine("SPD Lab Self-Test: {0} ({1}, {2}, Die={3}, Diff={4}B)", spdOk ? "PASS" : "FAIL", goodDec.GeometrySummary, goodDec.TimingSummary, goodDec.DieManufacturer, spdDiffs.Count);
 
+            // Verify AddressMapper (Intel 12-14 & AMD Zen 3/4) + ThermalMonitor + WinPeBuilder
+            var ch0Pas = AddressMapper.GenerateAddressesOnChannel(MemControllerFamily.IntelCore12to14, true, 0, 8, 0x200000000UL);
+            var fakeErrs = new System.Collections.Generic.List<RamErrorRecord>();
+            foreach (var pa in ch0Pas) fakeErrs.Add(new RamErrorRecord { PhysicalAddress = pa, HasPhysicalAddress = true, Expected = 0, Actual = 1 });
+            var twoSticks = new System.Collections.Generic.List<RamStickInfo>
+            {
+                new RamStickInfo { DeviceLocator = "DIMM_A2", CapacityMB = 16384, MemoryType = "DDR5", Manufacturer = "Kingston", PartNumber = "KF560" },
+                new RamStickInfo { DeviceLocator = "DIMM_B2", CapacityMB = 16384, MemoryType = "DDR5", Manufacturer = "Kingston", PartNumber = "KF560" }
+            };
+            var locTest = AddressMapper.Locate(fakeErrs, twoSticks, "13th Gen Intel(R) Core(TM) i5-1340P");
+            bool mapOk = locTest.DominantChannel == 0 && locTest.Confidence == "Cao" && locTest.SuspectStick != null && locTest.SuspectStick.DeviceLocator == "DIMM_A2";
+            var thPts = ThermalMonitor.CreateDemoHeatFault();
+            var thAn = ThermalMonitor.Analyze(thPts, "Demo");
+            bool thOk = thAn.Classification.Contains("NHIỆT");
+            string tmpPe = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rtp_winpe_smoke_" + Guid.NewGuid().ToString("N").Substring(0, 6));
+            bool peOk = false;
+            try
+            {
+                WinPeBuilder.CreateKit(tmpPe);
+                peOk = System.IO.File.Exists(System.IO.Path.Combine(tmpPe, "startnet.cmd"))
+                    && System.IO.File.Exists(System.IO.Path.Combine(tmpPe, "Tao_USB_WinPE_RamTestPro.cmd"));
+            }
+            finally { try { if (System.IO.Directory.Exists(tmpPe)) System.IO.Directory.Delete(tmpPe, true); } catch { } }
+            Console.WriteLine("AddressMapper={0} | Thermal={1} | WinPeKit={2}", mapOk ? "PASS" : "FAIL", thOk ? "PASS" : "FAIL", peOk ? "PASS" : "FAIL");
+
             string report = RamTestEngine.ExportHtmlReport(
                 AppDomain.CurrentDomain.BaseDirectory, machine, mem, sticks, diag, whea,
                 engine.Errors, engine.PatternResults, bench, latPts,
-                64, DateTime.Now - start, engine.LastAverageSpeedMBps, engine.LastRunUsedAwe, "", 0, null, goodDec);
+                64, DateTime.Now - start, engine.LastAverageSpeedMBps, engine.LastRunUsedAwe, "", 0, null, goodDec, locTest, thAn, thPts);
             Console.WriteLine("FULL HTML Report ({0} tests): {1}", engine.PatternResults.Count, report);
-            return ok && nativeOk && spdOk && diag.TotalErrors == 0 && engine.PatternResults.Count == 22 && latPts.Count >= 6 ? 0 : 1;
+            return ok && nativeOk && spdOk && mapOk && thOk && peOk && diag.TotalErrors == 0 && engine.PatternResults.Count == 22 && latPts.Count >= 6 ? 0 : 1;
         }
     }
 }

@@ -583,4 +583,128 @@ namespace RamTestPro
             }
         }
     }
+
+    /// <summary>
+    /// Dual-axis chart plotting CPU/RAM temperature (°C) alongside cumulative errors over time,
+    /// making it immediately obvious whether errors spike with heat or happen from cold boot.
+    /// </summary>
+    public class ThermalChartPanel : Control
+    {
+        private List<ThermalSample> _samples = new List<ThermalSample>();
+
+        public ThermalChartPanel()
+        {
+            DoubleBuffered = true;
+            BackColor = Theme.CardBg;
+        }
+
+        public void SetSamples(List<ThermalSample> list)
+        {
+            _samples = list != null ? new List<ThermalSample>(list) : new List<ThermalSample>();
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+            using (var fTitle = new Font("Segoe UI", 9.8f, FontStyle.Bold))
+            using (var bTitle = new SolidBrush(Theme.TextPrimary))
+            using (var fLeg = new Font("Segoe UI", 8.2f, FontStyle.Bold))
+            {
+                g.DrawString("Biểu đồ Nhiệt độ (°C) & Lỗi tích lũy theo thời gian", fTitle, bTitle, 12, 6);
+                g.DrawString("● CPU °C", fLeg, new SolidBrush(Theme.AccentAmber), Width - 250, 8);
+                g.DrawString("● RAM °C", fLeg, new SolidBrush(Theme.AccentCyan), Width - 180, 8);
+                g.DrawString("● Lỗi tích lũy", fLeg, new SolidBrush(Theme.AccentRed), Width - 108, 8);
+            }
+
+            var plot = new Rectangle(46, 34, Math.Max(40, Width - 96), Math.Max(40, Height - 58));
+            if (_samples == null || _samples.Count < 2)
+            {
+                using (var f = new Font("Segoe UI", 9.2f, FontStyle.Italic))
+                using (var b = new SolidBrush(Theme.TextMuted))
+                using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    g.DrawString("Đang chờ dữ liệu nhiệt độ (tự động ghi khi chạy test hoặc bấm 'Mẫu lỗi do nhiệt')...", f, b, plot, sf);
+                }
+                return;
+            }
+
+            double maxT = 60, minT = 20;
+            long maxErr = 1;
+            bool hasTemp = false;
+            foreach (var s in _samples)
+            {
+                if (!double.IsNaN(s.CpuTempC)) { hasTemp = true; if (s.CpuTempC > maxT) maxT = s.CpuTempC; if (s.CpuTempC < minT) minT = s.CpuTempC; }
+                if (!double.IsNaN(s.RamTempC)) { hasTemp = true; if (s.RamTempC > maxT) maxT = s.RamTempC; if (s.RamTempC < minT) minT = s.RamTempC; }
+                if (s.CumulativeErrors > maxErr) maxErr = s.CumulativeErrors;
+            }
+            maxT = Math.Ceiling((maxT + 5) / 10.0) * 10.0;
+            minT = Math.Max(0, Math.Floor((minT - 5) / 10.0) * 10.0);
+            if (maxT <= minT) maxT = minT + 40;
+
+            using (var gridPen = new Pen(Color.FromArgb(40, 56, 86), 1f))
+            using (var fAxis = new Font("Segoe UI", 8f))
+            using (var bAxis = new SolidBrush(Theme.TextMuted))
+            using (var bRed = new SolidBrush(Theme.AccentRed))
+            {
+                for (int i = 0; i <= 4; i++)
+                {
+                    int y = plot.Top + (plot.Height * i) / 4;
+                    g.DrawLine(gridPen, plot.Left, y, plot.Right, y);
+                    double tv = maxT - ((maxT - minT) * i) / 4.0;
+                    g.DrawString(string.Format("{0:0}°C", tv), fAxis, bAxis, 4, y - 7);
+                    long ev = (long)Math.Round(maxErr * (4 - i) / 4.0);
+                    g.DrawString(ev.ToString(), fAxis, bRed, plot.Right + 6, y - 7);
+                }
+            }
+
+            double maxSec = Math.Max(1.0, _samples[_samples.Count - 1].Seconds);
+            var errPts = new List<PointF>();
+            var cpuPts = new List<PointF>();
+            var ramPts = new List<PointF>();
+
+            for (int i = 0; i < _samples.Count; i++)
+            {
+                var s = _samples[i];
+                float x = plot.Left + (float)((s.Seconds / maxSec) * plot.Width);
+                float ye = plot.Bottom - (float)((s.CumulativeErrors / (double)maxErr) * plot.Height);
+                errPts.Add(new PointF(x, ye));
+                if (!double.IsNaN(s.CpuTempC))
+                    cpuPts.Add(new PointF(x, plot.Bottom - (float)(((s.CpuTempC - minT) / (maxT - minT)) * plot.Height)));
+                if (!double.IsNaN(s.RamTempC))
+                    ramPts.Add(new PointF(x, plot.Bottom - (float)(((s.RamTempC - minT) / (maxT - minT)) * plot.Height)));
+            }
+
+            // Shaded red area for cumulative errors
+            if (errPts.Count >= 2 && _samples[_samples.Count - 1].CumulativeErrors > 0)
+            {
+                var poly = new List<PointF>(errPts);
+                poly.Add(new PointF(plot.Right, plot.Bottom));
+                poly.Add(new PointF(plot.Left, plot.Bottom));
+                using (var br = new SolidBrush(Color.FromArgb(45, Theme.AccentRed)))
+                    g.FillPolygon(br, poly.ToArray());
+                using (var pen = new Pen(Theme.AccentRed, 2.2f))
+                    g.DrawLines(pen, errPts.ToArray());
+            }
+
+            if (hasTemp && cpuPts.Count >= 2)
+                using (var pen = new Pen(Theme.AccentAmber, 2.2f))
+                    g.DrawLines(pen, cpuPts.ToArray());
+
+            if (hasTemp && ramPts.Count >= 2)
+                using (var pen = new Pen(Theme.AccentCyan, 2.4f))
+                    g.DrawLines(pen, ramPts.ToArray());
+
+            using (var fAxis = new Font("Segoe UI", 8f))
+            using (var bAxis = new SolidBrush(Theme.TextMuted))
+            {
+                g.DrawString("0s", fAxis, bAxis, plot.Left, plot.Bottom + 4);
+                g.DrawString(string.Format("{0:0}s", maxSec / 2.0), fAxis, bAxis, plot.Left + plot.Width / 2 - 14, plot.Bottom + 4);
+                g.DrawString(string.Format("{0:0}s", maxSec), fAxis, bAxis, plot.Right - 28, plot.Bottom + 4);
+            }
+        }
+    }
 }

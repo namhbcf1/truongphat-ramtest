@@ -42,6 +42,7 @@ namespace RamTestPro
                     if (args[i] == "--cli-smoke-test") return RunCliSmokeTest();
                     if (args[i] == "--test-report") return RunCloudflareTestReport();
                     if (args[i] == "--test-share") return RunCloudflareShareTest();
+                    if (args[i] == "--export-winpe-kit" && i + 1 < args.Length) { WinPeBuilder.CreateKit(args[i + 1]); return 0; }
                     if (args[i] == "--winpe-auto") winPeAuto = true;
                     if (args[i] == "--winpe-cli") winPeCli = true;
                     if (args[i] == "--out" && i + 1 < args.Length) { outDir = args[i + 1]; i++; }

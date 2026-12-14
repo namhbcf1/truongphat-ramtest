@@ -30,6 +30,9 @@ namespace RamTestPro
         private readonly bool _winPeAuto;
         private readonly string _winPeOutDir;
         private Label _lblPeSummary;
+        private ComboBox _cmbUsbDisks;
+        private Button _btnDownloadIso;
+        private Button _btnFlashUsb;
         private DataGridView _gridPeChecks;
 
         private readonly List<Button> _navButtons = new List<Button>();
@@ -936,52 +939,81 @@ namespace RamTestPro
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 56f));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 44f));
 
-            // Row 0: Field-Hardened WinPE Boot USB / ISO Command Center
+            // Row 0: Direct USB Flasher & Prebuilt WinPE ISO Center (NO ADK / NO Rufus required!)
             var peCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 8), Padding = new Padding(12, 10, 12, 10), AccentBarColor = Theme.AccentCyan };
-            var peGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
+            var peGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
             peGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            peGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 24f));
-            peGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 42f));
+            peGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 22f));
+            peGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 40f));
+            peGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 38f));
             peGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
             _lblPeSummary = new Label
             {
-                Text = "💿 Bộ tạo & kiểm định USB Boot WinPE (Tối giản WMI+NetFx · ScratchSpace 128MB · Phủ 94–98% RAM)",
+                Text = "💿 Tải file .ISO (dùng Rufus / Ventoy) hoặc Chọn USB bên dưới để ghi thẳng 1 chạm!",
                 Dock = DockStyle.Fill, ForeColor = Theme.AccentCyan, Font = new Font("Segoe UI", 9.3f, FontStyle.Bold), AutoEllipsis = true
             };
 
-            var fPe = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Padding = new Padding(0, 3, 0, 0) };
-            var btnMakeKit = CreateActionButton("💿 Xuất WinPE", new Size(112, 32), Theme.AccentBlue);
-            btnMakeKit.Click += OnCreateWinPeKitClick;
-            var btnVerify = CreateActionButton("🔍 Kiểm định USB", new Size(124, 32), Color.FromArgb(15, 118, 110));
+            // Bar 1: USB Picker + Download ISO + Flash USB directly
+            var usbRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 1, Padding = new Padding(0, 2, 0, 2) };
+            usbRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 54f));
+            usbRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            usbRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 42f));
+            usbRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 168f));
+            usbRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 168f));
+
+            var lblUsb = new Label { Text = "USB:", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
+            _cmbUsbDisks = new DarkComboBox { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 8.8f), Margin = new Padding(0, 4, 6, 4) };
+            var btnRefUsb = CreateActionButton("↻", new Size(34, 30), Color.FromArgb(51, 65, 85));
+            btnRefUsb.Dock = DockStyle.Fill; btnRefUsb.Margin = new Padding(0, 2, 6, 2); btnRefUsb.Padding = new Padding(0);
+            btnRefUsb.Click += (s, e) => RefreshWinPePreflight();
+
+            _btnDownloadIso = CreateActionButton("⬇ Tải .ISO (Rufus)", new Size(150, 30), Theme.AccentBlue);
+            _btnDownloadIso.Dock = DockStyle.Fill; _btnDownloadIso.Margin = new Padding(0, 2, 6, 2); _btnDownloadIso.Padding = new Padding(4, 0, 4, 0);
+            _btnDownloadIso.Click += OnDownloadWinPeIsoClick;
+
+            _btnFlashUsb = CreateActionButton("💾 Ghi thẳng USB", new Size(150, 30), Color.FromArgb(15, 118, 110));
+            _btnFlashUsb.Dock = DockStyle.Fill; _btnFlashUsb.Margin = new Padding(0, 2, 0, 2); _btnFlashUsb.Padding = new Padding(4, 0, 4, 0);
+            _btnFlashUsb.Click += OnFlashIsoToUsbClick;
+
+            usbRow.Controls.Add(lblUsb, 0, 0);
+            usbRow.Controls.Add(_cmbUsbDisks, 1, 0);
+            usbRow.Controls.Add(btnRefUsb, 2, 0);
+            usbRow.Controls.Add(_btnDownloadIso, 3, 0);
+            usbRow.Controls.Add(_btnFlashUsb, 4, 0);
+
+            // Bar 2: Verify + Sync + Local ADK Kit + Rufus + Ventoy/PCMemTest
+            var fPe = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Padding = new Padding(0, 2, 0, 0) };
+            var btnVerify = CreateActionButton("🔍 Kiểm định USB", new Size(124, 30), Color.FromArgb(51, 65, 85));
             btnVerify.Click += OnVerifyWinPeMediaClick;
-            var btnSyncUsb = CreateActionButton("📤 Đồng bộ USB", new Size(122, 32), Color.FromArgb(79, 70, 229));
+            var btnSyncUsb = CreateActionButton("📤 Đồng bộ USB", new Size(120, 30), Color.FromArgb(79, 70, 229));
             btnSyncUsb.Click += OnSyncUsbReportsClick;
-            var btnRecheck = CreateActionButton("↻ Quét ADK", new Size(92, 32), Color.FromArgb(51, 65, 85));
-            btnRecheck.Click += (s, e) => RefreshWinPePreflight();
-            var btnAdk = CreateActionButton("↗ Tải ADK", new Size(86, 32), Color.FromArgb(51, 65, 85));
-            btnAdk.Click += (s, e) => SpdAnalyzer.LaunchExternalOrUrl(WinPeBuilder.AdkUrl);
-            var btnPcm = CreateActionButton("↗ Ventoy/UEFI", new Size(112, 32), Color.FromArgb(51, 65, 85));
+            var btnMakeKit = CreateActionButton("🛠️ Tự dựng ADK", new Size(120, 30), Color.FromArgb(51, 65, 85));
+            btnMakeKit.Click += OnCreateWinPeKitClick;
+            var btnRufus = CreateActionButton("↗ Tải Rufus", new Size(94, 30), Color.FromArgb(51, 65, 85));
+            btnRufus.Click += (s, e) => SpdAnalyzer.LaunchExternalOrUrl(WinPeBuilder.RufusUrl);
+            var btnPcm = CreateActionButton("↗ Ventoy/PCMemTest", new Size(142, 30), Color.FromArgb(51, 65, 85));
             btnPcm.Click += (s, e) => { SpdAnalyzer.LaunchExternalOrUrl(WinPeBuilder.VentoyUrl); SpdAnalyzer.LaunchExternalOrUrl(WinPeBuilder.PcMemTestUrl); };
-            foreach (var b in new[] { btnMakeKit, btnVerify, btnSyncUsb, btnRecheck, btnAdk, btnPcm })
+            foreach (var b in new[] { btnVerify, btnSyncUsb, btnMakeKit, btnRufus, btnPcm })
             {
                 b.Margin = new Padding(0, 0, 6, 0);
                 b.Padding = new Padding(6, 0, 6, 0);
             }
-            fPe.Controls.AddRange(new Control[] { btnMakeKit, btnVerify, btnSyncUsb, btnRecheck, btnAdk, btnPcm });
+            fPe.Controls.AddRange(new Control[] { btnVerify, btnSyncUsb, btnMakeKit, btnRufus, btnPcm });
 
             _gridPeChecks = new DataGridView();
             StyleDarkGrid(_gridPeChecks);
             _gridPeChecks.Columns.Add("St", "TT");
-            _gridPeChecks.Columns.Add("Item", "Hạng mục kiểm tra WinPE");
-            _gridPeChecks.Columns.Add("Detail", "Chi tiết & Khuyến nghị");
-            _gridPeChecks.Columns[0].FillWeight = 8f;
-            _gridPeChecks.Columns[1].FillWeight = 32f;
-            _gridPeChecks.Columns[2].FillWeight = 60f;
+            _gridPeChecks.Columns.Add("Item", "Hạng mục WinPE / USB");
+            _gridPeChecks.Columns.Add("Detail", "Trạng thái & Chi tiết");
+            _gridPeChecks.Columns[0].FillWeight = 7f;
+            _gridPeChecks.Columns[1].FillWeight = 31f;
+            _gridPeChecks.Columns[2].FillWeight = 62f;
 
             peGrid.Controls.Add(_lblPeSummary, 0, 0);
-            peGrid.Controls.Add(fPe, 0, 1);
-            peGrid.Controls.Add(_gridPeChecks, 0, 2);
+            peGrid.Controls.Add(usbRow, 0, 1);
+            peGrid.Controls.Add(fPe, 0, 2);
+            peGrid.Controls.Add(_gridPeChecks, 0, 3);
             peCard.Controls.Add(peGrid);
             root.Controls.Add(peCard, 0, 0);
 
@@ -1020,16 +1052,154 @@ namespace RamTestPro
             return root;
         }
 
-        private void RefreshWinPePreflight()
+        private async void RefreshWinPePreflight()
         {
-            var r = WinPeBuilder.RunPreflight();
-            _lblPeSummary.Text = r.SummaryLine;
-            _lblPeSummary.ForeColor = r.ReadyToBuild ? Theme.AccentGreen : Theme.AccentAmber;
+            _lblPeSummary.Text = "⏳ Đang quét ổ USB gắn ngoài && kiểm tra môi trường WinPE...";
+            _lblPeSummary.ForeColor = Theme.AccentCyan;
+            var usbs = await System.Threading.Tasks.Task.Run(() => WinPeBuilder.ListUsbDisks());
+            var r = await System.Threading.Tasks.Task.Run(() => WinPeBuilder.RunPreflight());
+            if (IsDisposed) return;
+
+            _cmbUsbDisks.Items.Clear();
+            if (usbs.Count == 0)
+                _cmbUsbDisks.Items.Add("(Chưa cắm USB gắn ngoài — vẫn tải được file .ISO để burn bằng Rufus/Ventoy)");
+            else
+                foreach (var u in usbs) _cmbUsbDisks.Items.Add(u);
+            _cmbUsbDisks.SelectedIndex = 0;
+
+            string localIso = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "RamTestPro_WinPE.iso");
+            bool hasLocalIso = File.Exists(localIso);
+            _lblPeSummary.Text = hasLocalIso
+                ? string.Format("✓ Đã có sẵn RamTestPro_WinPE.iso ({0:0.0} MB) — burn qua Rufus hoặc chọn USB bấm 'Ghi thẳng USB'!", new FileInfo(localIso).Length / (1024.0 * 1024.0))
+                : "💿 Bấm 'Tải .ISO (Rufus)' hoặc 'Ghi thẳng USB' (KHÔNG cần cài Windows ADK — tải bản ISO dựng sẵn từ GitHub)!";
+            _lblPeSummary.ForeColor = hasLocalIso ? Theme.AccentGreen : Theme.AccentCyan;
             _gridPeChecks.Rows.Clear();
+            if (hasLocalIso)
+            {
+                int i0 = _gridPeChecks.Rows.Add("✓", "File ISO dựng sẵn trên máy", string.Format("{0} ({1:0.0} MB) — sẵn sàng burn Rufus / ghi USB", localIso, new FileInfo(localIso).Length / (1024.0 * 1024.0)));
+                _gridPeChecks.Rows[i0].Cells[0].Style.ForeColor = Theme.AccentGreen;
+            }
             foreach (var c in r.Checks)
             {
                 int idx = _gridPeChecks.Rows.Add(c.Passed ? "✓" : (c.IsWarningOnly ? "⚠" : "✗"), c.Name, c.Detail);
                 _gridPeChecks.Rows[idx].Cells[0].Style.ForeColor = c.Passed ? Theme.AccentGreen : (c.IsWarningOnly ? Theme.AccentAmber : Theme.AccentRed);
+            }
+        }
+
+        private async void OnDownloadWinPeIsoClick(object sender, EventArgs e)
+        {
+            string destIso = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "RamTestPro_WinPE.iso");
+            using (var sfd = new SaveFileDialog { Title = "Lưu file RamTestPro_WinPE.iso (dùng cho Rufus / Ventoy / Ghi USB)", Filter = "ISO Image (*.iso)|*.iso", FileName = "RamTestPro_WinPE.iso", InitialDirectory = AppDomain.CurrentDomain.BaseDirectory })
+            {
+                if (sfd.ShowDialog() != DialogResult.OK) return;
+                destIso = sfd.FileName;
+            }
+            _btnDownloadIso.Enabled = false;
+            _btnFlashUsb.Enabled = false;
+            try
+            {
+                await WinPeBuilder.DownloadPrebuiltIsoAsync(destIso, (pct, msg) => SafeUi(() =>
+                {
+                    _lblPeSummary.Text = msg;
+                    _lblPeSummary.ForeColor = Theme.AccentCyan;
+                }), CancellationToken.None);
+                RefreshWinPePreflight();
+                MessageBox.Show("Đã tải xong và xác thực SHA-256 file ISO:\n" + destIso + "\n\nBạn có thể kéo vào Rufus/Ventoy hoặc bấm 'Ghi thẳng USB' ngay trên màn hình này!", "Tải WinPE ISO thành công", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                _lblPeSummary.Text = "✗ Lỗi tải ISO: " + ex.Message;
+                _lblPeSummary.ForeColor = Theme.AccentRed;
+                MessageBox.Show("Không tải được ISO: " + ex.Message, "RamTest Pro", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally
+            {
+                _btnDownloadIso.Enabled = true;
+                _btnFlashUsb.Enabled = true;
+            }
+        }
+
+        private async void OnFlashIsoToUsbClick(object sender, EventArgs e)
+        {
+            var usb = _cmbUsbDisks.SelectedItem as UsbDiskChoice;
+            if (usb == null)
+            {
+                MessageBox.Show("Chưa phát hiện ổ USB gắn ngoài nào! Hãy cắm USB rồi bấm nút ↻ để quét lại.", "Chọn USB", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            string isoPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "RamTestPro_WinPE.iso");
+            if (!File.Exists(isoPath))
+            {
+                var pick = MessageBox.Show(
+                    "Chưa thấy file 'RamTestPro_WinPE.iso' cùng thư mục.\n\n• Chọn YES để tự động TẢI bản ISO chuẩn từ GitHub Release rồi ghi luôn ra USB.\n• Chọn NO để chọn file .ISO đã có sẵn trên máy.",
+                    "Chưa có file ISO", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                if (pick == DialogResult.Cancel) return;
+                if (pick == DialogResult.No)
+                {
+                    using (var ofd = new OpenFileDialog { Title = "Chọn file RamTestPro_WinPE.iso", Filter = "ISO Image (*.iso)|*.iso" })
+                    {
+                        if (ofd.ShowDialog() != DialogResult.OK) return;
+                        isoPath = ofd.FileName;
+                    }
+                }
+                else
+                {
+                    _btnDownloadIso.Enabled = false;
+                    _btnFlashUsb.Enabled = false;
+                    try
+                    {
+                        await WinPeBuilder.DownloadPrebuiltIsoAsync(isoPath, (pct, msg) => SafeUi(() =>
+                        {
+                            _lblPeSummary.Text = msg;
+                            _lblPeSummary.ForeColor = Theme.AccentCyan;
+                        }), CancellationToken.None);
+                    }
+                    catch (Exception ex)
+                    {
+                        _btnDownloadIso.Enabled = true; _btnFlashUsb.Enabled = true;
+                        MessageBox.Show("Lỗi tải ISO: " + ex.Message, "RamTest Pro", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        return;
+                    }
+                }
+            }
+
+            var confirm = MessageBox.Show(
+                string.Format("XÁC NHẬN GHI TRỰC TIẾP RA USB:\n\n• Ổ đích: {0}\n• File nguồn: {1}\n• Kiểu phân vùng: {2}\n\n⚠ TOÀN BỘ DỮ LIỆU TRÊN USB NÀY SẼ BỊ XÓA SẠCH!\nTiếp tục?",
+                    usb.DisplayText, Path.GetFileName(isoPath), usb.SizeGB > 32.5 ? "2 phân vùng (4GB FAT32 Boot + NTFS Data)" : "1 phân vùng FAT32 Boot UEFI + Legacy"),
+                "Xác nhận tạo USB Boot RamTest Pro", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            if (confirm != DialogResult.Yes) { _btnDownloadIso.Enabled = true; _btnFlashUsb.Enabled = true; return; }
+
+            _btnDownloadIso.Enabled = false;
+            _btnFlashUsb.Enabled = false;
+            try
+            {
+                string bootRoot = await WinPeBuilder.WriteIsoToUsbAsync(isoPath, usb, line => SafeUi(() =>
+                {
+                    _lblPeSummary.Text = line.Replace("STEP: ", "⏳ ");
+                    _lblPeSummary.ForeColor = Theme.AccentCyan;
+                }));
+                var ver = WinPeBuilder.VerifyMedia(bootRoot);
+                _lblPeSummary.Text = (ver.AllPassed ? "✓ TẠO USB BOOT THÀNH CÔNG: " : "⚠ ĐÃ GHI USB (xem kiểm định): ") + bootRoot;
+                _lblPeSummary.ForeColor = ver.AllPassed ? Theme.AccentGreen : Theme.AccentAmber;
+                _gridPeChecks.Rows.Clear();
+                foreach (var c in ver.Checks)
+                {
+                    int idx = _gridPeChecks.Rows.Add(c.Passed ? "✓" : (c.IsWarningOnly ? "⚠" : "✗"), c.Name, c.Detail);
+                    _gridPeChecks.Rows[idx].Cells[0].Style.ForeColor = c.Passed ? Theme.AccentGreen : (c.IsWarningOnly ? Theme.AccentAmber : Theme.AccentRed);
+                }
+                MessageBox.Show("Đã tạo xong USB Boot WinPE tại " + bootRoot + "!\nCắm vào máy cần test RAM → Boot Menu (F12/F11/F8/ESC) → chọn USB là tự chạy MAX RAM!", "Tạo USB Boot thành công", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                _lblPeSummary.Text = "✗ Lỗi ghi USB: " + ex.Message;
+                _lblPeSummary.ForeColor = Theme.AccentRed;
+                MessageBox.Show("Lỗi ghi USB: " + ex.Message, "RamTest Pro", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                _btnDownloadIso.Enabled = true;
+                _btnFlashUsb.Enabled = true;
             }
         }
 

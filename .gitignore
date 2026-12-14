@@ -4,3 +4,6 @@ CachLy_RAM_Hong.bat
 *.log
 SHA256SUMS.txt
 RamTestPro.exe
+*.iso
+*.downloading
+RamTestPro_WinPE_Kit/

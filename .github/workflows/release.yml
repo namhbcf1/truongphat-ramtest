@@ -56,11 +56,120 @@ jobs:
             SHA256SUMS.txt
           if-no-files-found: error
 
+  build-winpe-iso-and-release:
+    needs: build-windows
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - name: Download RamTestPro.exe artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: RamTestPro-windows-x64
+          path: .\dist
+
+      - name: Install Windows ADK (Deployment Tools) & WinPE Add-on
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $adkDir = "${env:ProgramFiles(x86)}\Windows Kits\10\Assessment and Deployment Kit"
+          $oscdimg = "$adkDir\Deployment Tools\amd64\Oscdimg\oscdimg.exe"
+          $winpeWim = "$adkDir\Windows Preinstallation Environment\amd64\en-us\winpe.wim"
+          $tmp = "$env:TEMP\ADKSetup"
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+
+          if (-not (Test-Path $oscdimg)) {
+            Write-Host "Downloading Microsoft Windows ADK..."
+            Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/?linkid=2289980" -OutFile "$tmp\adksetup.exe"
+            Write-Host "Installing Deployment Tools (silent)..."
+            $p1 = Start-Process -FilePath "$tmp\adksetup.exe" -ArgumentList "/quiet","/features","OptionId.DeploymentTools","/norestart" -Wait -PassThru
+            Write-Host "adksetup exit=$($p1.ExitCode)"
+          }
+          if (-not (Test-Path $winpeWim)) {
+            Write-Host "Downloading Microsoft Windows PE Add-on..."
+            Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/?linkid=2289981" -OutFile "$tmp\adkwinpesetup.exe"
+            Write-Host "Installing WinPE Add-on (silent)..."
+            $p2 = Start-Process -FilePath "$tmp\adkwinpesetup.exe" -ArgumentList "/quiet","/norestart" -Wait -PassThru
+            Write-Host "adkwinpesetup exit=$($p2.ExitCode)"
+          }
+          if (-not (Test-Path $oscdimg) -or -not (Test-Path $winpeWim)) {
+            throw "ADK / WinPE installation verification failed!"
+          }
+          Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+          Write-Host "ADK Deployment Tools + WinPE Add-on ready!"
+
+      - name: Build & Verify RamTestPro_WinPE.iso (UEFI Secure Boot + Legacy BIOS)
+        shell: cmd
+        run: |
+          set "KIT=%CD%\winpe_kit"
+          set "WORK=C:\RTP_WinPE_CI"
+          set "ADK=%ProgramFiles(x86)%\Windows Kits\10\Assessment and Deployment Kit"
+          set "OC=%ADK%\Windows Preinstallation Environment\amd64\WinPE_OCs"
+
+          dist\RamTestPro.exe --export-winpe-kit "%KIT%"
+          if errorlevel 1 exit /b 1
+
+          call "%ADK%\Deployment Tools\DandISetEnv.bat"
+          call copype amd64 "%WORK%" || exit /b 1
+          dism /Mount-Image /ImageFile:"%WORK%\media\sources\boot.wim" /Index:1 /MountDir:"%WORK%\mount" || exit /b 1
+          dism /Image:"%WORK%\mount" /Add-Package /PackagePath:"%OC%\WinPE-WMI.cab" || exit /b 1
+          dism /Image:"%WORK%\mount" /Add-Package /PackagePath:"%OC%\en-us\WinPE-WMI_en-us.cab" || exit /b 1
+          dism /Image:"%WORK%\mount" /Add-Package /PackagePath:"%OC%\WinPE-NetFx.cab" || exit /b 1
+          dism /Image:"%WORK%\mount" /Add-Package /PackagePath:"%OC%\en-us\WinPE-NetFx_en-us.cab" || exit /b 1
+          dism /Image:"%WORK%\mount" /Set-ScratchSpace:128 || exit /b 1
+          xcopy /e /i /y "%KIT%\RamTestPro" "%WORK%\mount\RamTestPro" || exit /b 1
+          copy /y "%KIT%\startnet.cmd" "%WORK%\mount\Windows\System32\startnet.cmd" || exit /b 1
+          dism /Unmount-Image /MountDir:"%WORK%\mount" /Commit || exit /b 1
+          dism /Export-Image /SourceImageFile:"%WORK%\media\sources\boot.wim" /SourceIndex:1 /DestinationImageFile:"%WORK%\boot_opt.wim" /Compress:max || exit /b 1
+          move /y "%WORK%\boot_opt.wim" "%WORK%\media\sources\boot.wim" || exit /b 1
+          xcopy /e /i /y "%KIT%\RamTestPro" "%WORK%\media\RamTestPro" || exit /b 1
+          call MakeWinPEMedia /ISO /F "%WORK%" "%CD%\dist\RamTestPro_WinPE.iso" || exit /b 1
+
+      - name: Mount & Verify RamTestPro_WinPE.iso integrity + SHA256SUMS
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $iso = (Resolve-Path ".\dist\RamTestPro_WinPE.iso").Path
+          $sizeMB = [math]::Round((Get-Item $iso).Length / 1MB, 1)
+          Write-Host "Built RamTestPro_WinPE.iso ($sizeMB MB)"
+          if ($sizeMB -lt 250) { throw "ISO suspiciously small: $sizeMB MB" }
+
+          $img = Mount-DiskImage -ImagePath $iso -PassThru
+          try {
+            Start-Sleep -Seconds 1
+            $dl = ($img | Get-Volume | Where-Object { $_.DriveLetter } | Select-Object -First 1).DriveLetter + ":"
+            Write-Host "Mounted ISO at $dl"
+            foreach ($f in @("EFI\Boot\bootx64.efi","sources\boot.wim","RamTestPro\RamTestPro.exe")) {
+              if (-not (Test-Path "$dl\$f")) { throw "Missing $f inside ISO!" }
+            }
+            $wimMB = [math]::Round((Get-Item "$dl\sources\boot.wim").Length / 1MB, 1)
+            $h1 = (Get-FileHash ".\dist\RamTestPro.exe" -Algorithm SHA256).Hash
+            $h2 = (Get-FileHash "$dl\RamTestPro\RamTestPro.exe" -Algorithm SHA256).Hash
+            if ($h1 -ne $h2) { throw "RamTestPro.exe SHA-256 mismatch inside ISO!" }
+            Write-Host "ISO VERIFIED OK: boot.wim=$wimMB MB | UEFI bootx64.efi OK | RamTestPro.exe SHA256 matched!"
+          } finally {
+            Dismount-DiskImage -ImagePath $iso -ErrorAction SilentlyContinue | Out-Null
+          }
+
+          $shaExe = (Get-FileHash ".\dist\RamTestPro.exe" -Algorithm SHA256).Hash
+          $shaIso = (Get-FileHash $iso -Algorithm SHA256).Hash
+          @("$shaExe  RamTestPro.exe", "$shaIso  RamTestPro_WinPE.iso") | Set-Content ".\dist\SHA256SUMS.txt" -Encoding ASCII
+          Get-Content ".\dist\SHA256SUMS.txt"
+
+      - name: Upload WinPE ISO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RamTestPro-WinPE-ISO
+          path: |
+            dist\RamTestPro_WinPE.iso
+            dist\SHA256SUMS.txt
+          if-no-files-found: error
+
       - name: Create GitHub Release (on tag push v*)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            RamTestPro.exe
-            SHA256SUMS.txt
+            dist\RamTestPro.exe
+            dist\RamTestPro_WinPE.iso
+            dist\SHA256SUMS.txt
           generate_release_notes: true

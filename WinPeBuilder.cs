@@ -38,6 +38,7 @@ namespace RamTestPro
         public string Name;
         public bool Passed;
         public bool IsWarningOnly;
+        public bool IsOptional;
         public string Detail;
     }
 
@@ -100,10 +101,11 @@ namespace RamTestPro
             try { ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; } catch { }
         }
 
-        /// <summary>Lists connected non-system USB disks in &lt;50ms via native WMI (no PowerShell cold start).</summary>
+        /// <summary>Lists connected non-system USB disks in &lt;50ms via native WMI (both Win32_DiskDrive InterfaceType='USB' and MSFT_Disk BusType=7 for UASP drives).</summary>
         public static List<UsbDiskChoice> ListUsbDisks()
         {
             var list = new List<UsbDiskChoice>();
+            var seen = new HashSet<int>();
             try
             {
                 using (var q = new ManagementObjectSearcher("SELECT Index, DeviceID, Model, Size, InterfaceType FROM Win32_DiskDrive WHERE InterfaceType='USB'"))
@@ -115,36 +117,48 @@ namespace RamTestPro
                         ulong sizeBytes = disk["Size"] != null ? Convert.ToUInt64(disk["Size"]) : 0UL;
                         if (sizeBytes == 0) continue;
                         string model = (Convert.ToString(disk["Model"]) ?? "USB Flash Drive").Trim();
-                        string devId = Convert.ToString(disk["DeviceID"]) ?? "";
                         var letters = new List<string>();
                         string fs = "";
-                        try
-                        {
-                            using (var qp = new ManagementObjectSearcher("SELECT DeviceID FROM Win32_DiskPartition WHERE DiskIndex=" + idx))
-                            using (var parts = qp.Get())
-                            {
-                                foreach (ManagementObject part in parts)
-                                {
-                                    string pId = Convert.ToString(part["DeviceID"]) ?? "";
-                                    using (var ql = new ManagementObjectSearcher("ASSOCIATORS OF {Win32_DiskPartition.DeviceID='" + pId + "'} WHERE AssocClass=Win32_LogicalDiskToPartition"))
-                                    using (var logs = ql.Get())
-                                    {
-                                        foreach (ManagementObject ld in logs)
-                                        {
-                                            string name = (Convert.ToString(ld["DeviceID"]) ?? "").TrimEnd(':');
-                                            if (!string.IsNullOrEmpty(name))
-                                            {
-                                                letters.Add(name);
-                                                if (string.IsNullOrEmpty(fs)) fs = Convert.ToString(ld["FileSystem"]) ?? "";
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        catch { }
+                        QueryDiskLettersAndFs(idx, letters, out fs);
 
                         if (letters.Exists(x => string.Equals(x, "C", StringComparison.OrdinalIgnoreCase))) continue;
+                        seen.Add(idx);
+                        list.Add(new UsbDiskChoice
+                        {
+                            DiskNumber = idx,
+                            FriendlyName = model,
+                            SizeGB = sizeBytes / (1024.0 * 1024.0 * 1024.0),
+                            DriveLetter = string.Join(",", letters),
+                            FileSystem = fs
+                        });
+                    }
+                }
+            }
+            catch { }
+
+            // Fallback / merge UASP USB 3.x drives reported as InterfaceType='SCSI' in Win32_DiskDrive but BusType=7 in MSFT_Disk
+            try
+            {
+                var scope = new ManagementScope(@"root\Microsoft\Windows\Storage");
+                scope.Connect();
+                using (var q2 = new ManagementObjectSearcher(scope, new ObjectQuery("SELECT Number, FriendlyName, Size, IsSystem, IsBoot FROM MSFT_Disk WHERE BusType = 7")))
+                using (var col2 = q2.Get())
+                {
+                    foreach (ManagementObject md in col2)
+                    {
+                        int idx = Convert.ToInt32(md["Number"]);
+                        if (seen.Contains(idx)) continue;
+                        bool isSys = md["IsSystem"] != null && Convert.ToBoolean(md["IsSystem"]);
+                        bool isBoot = md["IsBoot"] != null && Convert.ToBoolean(md["IsBoot"]);
+                        if (isSys || isBoot) continue;
+                        ulong sizeBytes = md["Size"] != null ? Convert.ToUInt64(md["Size"]) : 0UL;
+                        if (sizeBytes == 0) continue;
+                        string model = (Convert.ToString(md["FriendlyName"]) ?? "USB Drive").Trim();
+                        var letters = new List<string>();
+                        string fs = "";
+                        QueryDiskLettersAndFs(idx, letters, out fs);
+                        if (letters.Exists(x => string.Equals(x, "C", StringComparison.OrdinalIgnoreCase))) continue;
+                        seen.Add(idx);
                         list.Add(new UsbDiskChoice
                         {
                             DiskNumber = idx,
@@ -158,6 +172,36 @@ namespace RamTestPro
             }
             catch { }
             return list;
+        }
+
+        private static void QueryDiskLettersAndFs(int diskIndex, List<string> letters, out string fs)
+        {
+            fs = "";
+            try
+            {
+                using (var qp = new ManagementObjectSearcher("SELECT DeviceID FROM Win32_DiskPartition WHERE DiskIndex=" + diskIndex))
+                using (var parts = qp.Get())
+                {
+                    foreach (ManagementObject part in parts)
+                    {
+                        string pId = Convert.ToString(part["DeviceID"]) ?? "";
+                        using (var ql = new ManagementObjectSearcher("ASSOCIATORS OF {Win32_DiskPartition.DeviceID='" + pId + "'} WHERE AssocClass=Win32_LogicalDiskToPartition"))
+                        using (var logs = ql.Get())
+                        {
+                            foreach (ManagementObject ld in logs)
+                            {
+                                string name = (Convert.ToString(ld["DeviceID"]) ?? "").TrimEnd(':');
+                                if (!string.IsNullOrEmpty(name))
+                                {
+                                    letters.Add(name);
+                                    if (string.IsNullOrEmpty(fs)) fs = Convert.ToString(ld["FileSystem"]) ?? "";
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
         }
 
         /// <summary>
@@ -567,7 +611,7 @@ namespace RamTestPro
                 Detail = r.IsAdmin ? "Đạt (DISM & DiskPart cần quyền Admin)" : "Thiếu — chạy lại RamTestPro.exe bằng quyền Administrator"
             });
 
-            // 2. ADK Deployment Tools
+            // 2. ADK Deployment Tools (Optional when prebuilt ISO is used)
             bool hasDandI = File.Exists(Path.Combine(DeploymentToolsDir, "DandISetEnv.bat"));
             bool hasOscdimg = File.Exists(Path.Combine(DeploymentToolsDir, @"amd64\Oscdimg\oscdimg.exe"));
             r.HasAdkTools = hasDandI && hasOscdimg;
@@ -575,12 +619,13 @@ namespace RamTestPro
             {
                 Name = "Windows ADK (Deployment Tools)",
                 Passed = r.HasAdkTools,
+                IsOptional = !r.HasAdkTools,
                 Detail = r.HasAdkTools
                     ? "Đã cài (DandISetEnv.bat + oscdimg.exe)"
-                    : "Chưa cài — tải Windows ADK và CHỈ cần tích mục 'Deployment Tools' (~100 MB)"
+                    : "Không bắt buộc (đã có ISO dựng sẵn) — chỉ cần cài nếu muốn 'Tự dựng ADK'"
             });
 
-            // 3. WinPE Add-on base image
+            // 3. WinPE Add-on base image (Optional when prebuilt ISO is used)
             string winpeWim = Path.Combine(WinPeAmd64Dir, r.DetectedLang, "winpe.wim");
             bool hasCopype = File.Exists(Path.Combine(AdkRoot, @"Windows Preinstallation Environment\copype.cmd"));
             bool hasMakeMedia = File.Exists(Path.Combine(AdkRoot, @"Windows Preinstallation Environment\MakeWinPEMedia.cmd"));
@@ -589,12 +634,13 @@ namespace RamTestPro
             {
                 Name = "Windows PE Add-on (amd64)",
                 Passed = r.HasWinPeAddon,
+                IsOptional = !r.HasWinPeAddon,
                 Detail = r.HasWinPeAddon
                     ? string.Format("Đã cài ({0}\\winpe.wim + copype + MakeWinPEMedia)", r.DetectedLang)
-                    : "Chưa cài — tải 'Windows PE add-on for the Windows ADK' (cùng phiên bản với ADK)"
+                    : "Không bắt buộc (đã có ISO dựng sẵn) — chỉ dùng khi tự đóng gói ADK"
             });
 
-            // 4. Required minimal OCs (WinPE-WMI + WinPE-NetFx + Lang CABs)
+            // 4. Required minimal OCs (WinPE-WMI + WinPE-NetFx + Lang CABs — Optional when prebuilt ISO is used)
             string wmiCab = Path.Combine(WinPeOcsDir, "WinPE-WMI.cab");
             string netCab = Path.Combine(WinPeOcsDir, "WinPE-NetFx.cab");
             string wmiLang = Path.Combine(WinPeOcsDir, r.DetectedLang, "WinPE-WMI_" + r.DetectedLang + ".cab");
@@ -604,9 +650,10 @@ namespace RamTestPro
             {
                 Name = "Gói tối giản WinPE-WMI + WinPE-NetFx",
                 Passed = r.HasRequiredCabs,
+                IsOptional = !r.HasRequiredCabs,
                 Detail = r.HasRequiredCabs
                     ? "Đủ 4 file CAB (không nhúng PowerShell thừa → tiết kiệm ~300 MB RAM disk)"
-                    : "Thiếu gói WinPE-WMI / WinPE-NetFx trong WinPE_OCs (kiểm tra lại bản cài WinPE add-on)"
+                    : "Không bắt buộc (ISO dựng sẵn đã nhúng sẵn WinPE-WMI + WinPE-NetFx)"
             });
 
             // 5. Free disk space on system drive (>= 3.5 GB)
@@ -625,29 +672,33 @@ namespace RamTestPro
                 Detail = string.Format("{0:0.0} GB trống ({1})", r.SystemFreeGB, diskOk ? "Đạt — cần ≥ 3.5 GB" : "Quá ít — cần dọn tối thiểu 3.5 GB để mount WIM")
             });
 
-            // 6. Removable USB drives currently attached
-            try
+            // 6. USB disks currently attached (supports formatted, unallocated/RAW & UASP drives)
+            var usbs = ListUsbDisks();
+            foreach (var u in usbs) r.RemovableDrives.Add(u.DisplayText);
+            if (r.RemovableDrives.Count == 0)
             {
-                foreach (var d in DriveInfo.GetDrives())
+                try
                 {
-                    if (d.DriveType == DriveType.Removable && d.IsReady)
+                    foreach (var d in DriveInfo.GetDrives())
                     {
-                        double gb = d.TotalSize / (1024.0 * 1024.0 * 1024.0);
-                        string note = gb > 32.5 ? " (>32GB: dùng chế độ 2 phân vùng hoặc Ventoy ISO)" : "";
-                        r.RemovableDrives.Add(string.Format("{0} [{1}] {2:0.0} GB ({3}){4}",
-                            d.Name.TrimEnd('\\'), string.IsNullOrEmpty(d.VolumeLabel) ? "USB" : d.VolumeLabel, gb, d.DriveFormat, note));
+                        if (d.DriveType == DriveType.Removable && d.IsReady)
+                        {
+                            double gb = d.TotalSize / (1024.0 * 1024.0 * 1024.0);
+                            r.RemovableDrives.Add(string.Format("{0} [{1}] {2:0.0} GB ({3})",
+                                d.Name.TrimEnd('\\'), string.IsNullOrEmpty(d.VolumeLabel) ? "USB" : d.VolumeLabel, gb, d.DriveFormat));
+                        }
                     }
                 }
+                catch { }
             }
-            catch { }
             r.Checks.Add(new WinPeCheckItem
             {
-                Name = "USB gắn ngoài (Removable)",
+                Name = "USB gắn ngoài",
                 Passed = r.RemovableDrives.Count > 0,
-                IsWarningOnly = true,
+                IsOptional = r.RemovableDrives.Count == 0,
                 Detail = r.RemovableDrives.Count > 0
                     ? string.Join("  |  ", r.RemovableDrives)
-                    : "Chưa cắm USB — vẫn có thể xuất file .ISO để chép vào Ventoy / Rufus sau"
+                    : "Chưa cắm USB — cắm USB rồi bấm ↻ để ghi thẳng, hoặc mở file .ISO bằng Rufus/Ventoy"
             });
 
             // 7. RamTestPro.exe self-integrity

@@ -56,7 +56,7 @@ namespace RamTestPro
         public const string CollectorUrl = BaseUrl + "/v1/events";
         public const string ReportsUrl = BaseUrl + "/v1/reports";
         public const string DashboardUrl = BaseUrl + "/";
-        public const string AppVersion = "2.4.2";
+        public const string AppVersion = "2.4.3";
 
         private static int _osBuild = 0;
         private static string _model;
@@ -637,6 +637,7 @@ namespace RamTestPro
         }
     }
 }
+
 
 
 

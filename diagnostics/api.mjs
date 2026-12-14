@@ -354,7 +354,7 @@ export async function handle(req, env, page) {
 
   if (req.method === 'GET' && path === '/v1/config') {
     return Response.json(
-      { latest_version: '2.4.2', notice: '', telemetry_enabled: true },
+      { latest_version: '2.4.3', notice: '', telemetry_enabled: true },
       { headers: HEADERS }
     );
   }
@@ -426,7 +426,7 @@ export async function handle(req, env, page) {
       .bind(
         shareCode,
         String(body.case_id || '').slice(0, 64),
-        String(body.version || '2.4.2').slice(0, 24),
+        String(body.version || '2.4.3').slice(0, 24),
         String(body.model || 'Windows PC').slice(0, 64),
         String(body.cpu || '').slice(0, 80),
         String(body.os || '').slice(0, 64),

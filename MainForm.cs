@@ -1081,8 +1081,10 @@ namespace RamTestPro
             }
             foreach (var c in r.Checks)
             {
-                int idx = _gridPeChecks.Rows.Add(c.Passed ? "✓" : (c.IsWarningOnly ? "⚠" : "✗"), c.Name, c.Detail);
-                _gridPeChecks.Rows[idx].Cells[0].Style.ForeColor = c.Passed ? Theme.AccentGreen : (c.IsWarningOnly ? Theme.AccentAmber : Theme.AccentRed);
+                string icon = c.Passed ? "✓" : (c.IsOptional ? "ℹ" : (c.IsWarningOnly ? "⚠" : "✗"));
+                System.Drawing.Color col = c.Passed ? Theme.AccentGreen : (c.IsOptional ? Theme.AccentCyan : (c.IsWarningOnly ? Theme.AccentAmber : Theme.AccentRed));
+                int idx = _gridPeChecks.Rows.Add(icon, c.Name, c.Detail);
+                _gridPeChecks.Rows[idx].Cells[0].Style.ForeColor = col;
             }
         }
 

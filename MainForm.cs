@@ -28,6 +28,9 @@ namespace RamTestPro
         private ThermalAnalysis _lastThermalAnalysis;
         private List<ThermalSample> _lastThermalSamples = new List<ThermalSample>();
         private readonly bool _winPeAuto;
+        private readonly string _winPeOutDir;
+        private Label _lblPeSummary;
+        private DataGridView _gridPeChecks;
 
         private readonly List<Button> _navButtons = new List<Button>();
         private readonly List<Panel> _pages = new List<Panel>();
@@ -106,11 +109,12 @@ namespace RamTestPro
         private TextBox _txtLog;
         private DataGridView _gridErrors;
 
-        public MainForm() : this(false) { }
+        public MainForm() : this(false, "") { }
 
-        public MainForm(bool winPeAuto)
+        public MainForm(bool winPeAuto, string winPeOutDir = "")
         {
             _winPeAuto = winPeAuto;
+            _winPeOutDir = winPeOutDir ?? "";
             Text = "RamTest Pro v" + Updater.CurrentVersion + " — TRUONGPHAT" + (winPeAuto ? " [WinPE Boot]" : "");
             Size = new Size(1240, 780);
             MinimumSize = new Size(1060, 680);
@@ -130,7 +134,8 @@ namespace RamTestPro
             LoadHardwareInfo();
             BindEngineEvents();
             ShowPage(0);
-            CheckUpdatesInBackground(false);
+            if (_machine == null || !_machine.IsWinPe)
+                CheckUpdatesInBackground(false);
 
             string bsodNote = FlightRecorder.CheckPreviousCrashOrBsod();
             if (!string.IsNullOrEmpty(bsodNote))
@@ -349,7 +354,7 @@ namespace RamTestPro
                 _navButtons[i].ForeColor = (i == index) ? Theme.TextPrimary : Theme.TextMuted;
                 _navButtons[i].Invalidate();
             }
-            if (index == 6) RefreshBadMemoryView();
+            if (index == 6) { RefreshWinPePreflight(); RefreshBadMemoryView(); }
         }
 
         private Panel BuildDashboardPage()
@@ -927,52 +932,66 @@ namespace RamTestPro
         {
             var root = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.BgDark, ColumnCount = 1, RowCount = 3 };
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 134f));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 60f));
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 56f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 56f));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 44f));
 
-            // Row 0: WinPE Boot USB / ISO Builder (~97-99% RAM coverage)
-            var peCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10), Padding = new Padding(14, 10, 14, 10), AccentBarColor = Theme.AccentCyan };
+            // Row 0: Field-Hardened WinPE Boot USB / ISO Command Center
+            var peCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 8), Padding = new Padding(12, 10, 12, 10), AccentBarColor = Theme.AccentCyan };
             var peGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
             peGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             peGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 24f));
             peGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 42f));
             peGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
-            var lblPeTitle = new Label
+            _lblPeSummary = new Label
             {
-                Text = "💿 Tạo USB Boot WinPE (Phủ 97–99% RAM, tự chạy khi khởi động — khắc phục giới hạn 85–90% trong Windows)",
-                Dock = DockStyle.Fill, ForeColor = Theme.AccentCyan, Font = new Font("Segoe UI", 9.6f, FontStyle.Bold), AutoEllipsis = true
+                Text = "💿 Bộ tạo & kiểm định USB Boot WinPE (Tối giản WMI+NetFx · ScratchSpace 128MB · Phủ 94–98% RAM)",
+                Dock = DockStyle.Fill, ForeColor = Theme.AccentCyan, Font = new Font("Segoe UI", 9.3f, FontStyle.Bold), AutoEllipsis = true
             };
-            var lblPeInfo = new Label
-            {
-                Text = (WinPeBuilder.IsAdkInstalled ? "✓ Đã phát hiện Windows ADK + WinPE add-on trên máy — sẵn sàng đóng gói USB/ISO!" : "⚠ Máy chưa cài Windows ADK + WinPE add-on (cần cài 1 lần). Bộ công cụ xuất ra gồm script tạo USB/ISO tự động + hướng dẫn Ventoy/PCMemTest."),
-                Dock = DockStyle.Fill, ForeColor = WinPeBuilder.IsAdkInstalled ? Theme.AccentGreen : Theme.AccentAmber, Font = new Font("Segoe UI", 8.8f), AutoEllipsis = true
-            };
-            var fPe = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
-            var btnMakeKit = CreateActionButton("💿 Xuất bộ tạo USB WinPE", new Size(185, 34), Theme.AccentBlue);
-            btnMakeKit.Click += OnCreateWinPeKitClick;
-            var btnAdk = CreateActionButton("↗ Tải Windows ADK", new Size(146, 34), Color.FromArgb(51, 65, 85));
-            btnAdk.Click += (s, e) => SpdAnalyzer.LaunchExternalOrUrl(WinPeBuilder.AdkUrl);
-            var btnVentoy = CreateActionButton("↗ Ventoy (Đa Boot)", new Size(142, 34), Color.FromArgb(51, 65, 85));
-            btnVentoy.Click += (s, e) => SpdAnalyzer.LaunchExternalOrUrl(WinPeBuilder.VentoyUrl);
-            var btnPcm = CreateActionButton("↗ PCMemTest UEFI (~100%)", new Size(175, 34), Color.FromArgb(15, 118, 110));
-            btnPcm.Click += (s, e) => SpdAnalyzer.LaunchExternalOrUrl(WinPeBuilder.PcMemTestUrl);
-            fPe.Controls.AddRange(new Control[] { btnMakeKit, btnAdk, btnVentoy, btnPcm });
 
-            peGrid.Controls.Add(lblPeTitle, 0, 0);
-            peGrid.Controls.Add(lblPeInfo, 0, 1);
-            peGrid.Controls.Add(fPe, 0, 2);
+            var fPe = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Padding = new Padding(0, 3, 0, 0) };
+            var btnMakeKit = CreateActionButton("💿 Xuất WinPE", new Size(112, 32), Theme.AccentBlue);
+            btnMakeKit.Click += OnCreateWinPeKitClick;
+            var btnVerify = CreateActionButton("🔍 Kiểm định USB", new Size(124, 32), Color.FromArgb(15, 118, 110));
+            btnVerify.Click += OnVerifyWinPeMediaClick;
+            var btnSyncUsb = CreateActionButton("📤 Đồng bộ USB", new Size(122, 32), Color.FromArgb(79, 70, 229));
+            btnSyncUsb.Click += OnSyncUsbReportsClick;
+            var btnRecheck = CreateActionButton("↻ Quét ADK", new Size(92, 32), Color.FromArgb(51, 65, 85));
+            btnRecheck.Click += (s, e) => RefreshWinPePreflight();
+            var btnAdk = CreateActionButton("↗ Tải ADK", new Size(86, 32), Color.FromArgb(51, 65, 85));
+            btnAdk.Click += (s, e) => SpdAnalyzer.LaunchExternalOrUrl(WinPeBuilder.AdkUrl);
+            var btnPcm = CreateActionButton("↗ Ventoy/UEFI", new Size(112, 32), Color.FromArgb(51, 65, 85));
+            btnPcm.Click += (s, e) => { SpdAnalyzer.LaunchExternalOrUrl(WinPeBuilder.VentoyUrl); SpdAnalyzer.LaunchExternalOrUrl(WinPeBuilder.PcMemTestUrl); };
+            foreach (var b in new[] { btnMakeKit, btnVerify, btnSyncUsb, btnRecheck, btnAdk, btnPcm })
+            {
+                b.Margin = new Padding(0, 0, 6, 0);
+                b.Padding = new Padding(6, 0, 6, 0);
+            }
+            fPe.Controls.AddRange(new Control[] { btnMakeKit, btnVerify, btnSyncUsb, btnRecheck, btnAdk, btnPcm });
+
+            _gridPeChecks = new DataGridView();
+            StyleDarkGrid(_gridPeChecks);
+            _gridPeChecks.Columns.Add("St", "TT");
+            _gridPeChecks.Columns.Add("Item", "Hạng mục kiểm tra WinPE");
+            _gridPeChecks.Columns.Add("Detail", "Chi tiết & Khuyến nghị");
+            _gridPeChecks.Columns[0].FillWeight = 8f;
+            _gridPeChecks.Columns[1].FillWeight = 32f;
+            _gridPeChecks.Columns[2].FillWeight = 60f;
+
+            peGrid.Controls.Add(_lblPeSummary, 0, 0);
+            peGrid.Controls.Add(fPe, 0, 1);
+            peGrid.Controls.Add(_gridPeChecks, 0, 2);
             peCard.Controls.Add(peGrid);
             root.Controls.Add(peCard, 0, 0);
 
             // Row 1: Onboard Rescue Action Bar
-            var topCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10), Padding = new Padding(14, 8, 14, 8) };
+            var topCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 8), Padding = new Padding(12, 6, 12, 6) };
             var f = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight };
-            _lblBadMemCount = new Label { Text = "Trang PFN lỗi: 0", Font = new Font("Segoe UI", 10f, FontStyle.Bold), ForeColor = Theme.AccentAmber, AutoSize = true, Margin = new Padding(0, 8, 16, 0) };
-            var btnSaveBat = CreateActionButton("💾 Xuất CachLy_RAM_Hong.bat", new Size(215, 34), Theme.AccentBlue);
+            _lblBadMemCount = new Label { Text = "Trang PFN lỗi: 0", Font = new Font("Segoe UI", 9.8f, FontStyle.Bold), ForeColor = Theme.AccentAmber, AutoSize = true, Margin = new Padding(0, 8, 16, 0) };
+            var btnSaveBat = CreateActionButton("💾 Xuất CachLy_RAM_Hong.bat", new Size(210, 32), Theme.AccentBlue);
             btnSaveBat.Click += OnSaveBadMemBat;
-            var btnRefreshCur = CreateActionButton("🔍 Quét {badmemory}", new Size(160, 34), Color.FromArgb(51, 65, 85));
+            var btnRefreshCur = CreateActionButton("🔍 Quét {badmemory}", new Size(155, 32), Color.FromArgb(51, 65, 85));
             btnRefreshCur.Click += (s, e) => { _txtBadMemCurrent.Text = AweMemoryManager.QueryCurrentBadMemoryList(); };
             f.Controls.AddRange(new Control[] { _lblBadMemCount, btnSaveBat, btnRefreshCur });
             topCard.Controls.Add(f);
@@ -984,15 +1003,15 @@ namespace RamTestPro
             split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45f));
 
             var scriptCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 8, 0) };
-            var lblS = new Label { Text = "Script bcdedit {badmemory} (Cách ly RAM Onboard)", Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 24 };
-            _txtBadMemScript = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Theme.SidebarBg, ForeColor = Theme.AccentGreen, Font = new Font("Consolas", 9.2f), BorderStyle = BorderStyle.None };
+            var lblS = new Label { Text = "Script bcdedit {badmemory} (Cách ly RAM Onboard)", Font = new Font("Segoe UI", 9.3f, FontStyle.Bold), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 22 };
+            _txtBadMemScript = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Theme.SidebarBg, ForeColor = Theme.AccentGreen, Font = new Font("Consolas", 9.0f), BorderStyle = BorderStyle.None };
             scriptCard.Controls.Add(_txtBadMemScript);
             scriptCard.Controls.Add(lblS);
             split.Controls.Add(scriptCard, 0, 0);
 
             var curCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(4, 0, 0, 0) };
-            var lblC = new Label { Text = "Trạng thái {badmemory} hiện tại", Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 24 };
-            _txtBadMemCurrent = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Theme.SidebarBg, ForeColor = Theme.TextPrimary, Font = new Font("Consolas", 9.2f), BorderStyle = BorderStyle.None };
+            var lblC = new Label { Text = "Trạng thái {badmemory} hiện tại", Font = new Font("Segoe UI", 9.3f, FontStyle.Bold), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 22 };
+            _txtBadMemCurrent = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Theme.SidebarBg, ForeColor = Theme.TextPrimary, Font = new Font("Consolas", 9.0f), BorderStyle = BorderStyle.None };
             curCard.Controls.Add(_txtBadMemCurrent);
             curCard.Controls.Add(lblC);
             split.Controls.Add(curCard, 1, 0);
@@ -1001,25 +1020,101 @@ namespace RamTestPro
             return root;
         }
 
+        private void RefreshWinPePreflight()
+        {
+            var r = WinPeBuilder.RunPreflight();
+            _lblPeSummary.Text = r.SummaryLine;
+            _lblPeSummary.ForeColor = r.ReadyToBuild ? Theme.AccentGreen : Theme.AccentAmber;
+            _gridPeChecks.Rows.Clear();
+            foreach (var c in r.Checks)
+            {
+                int idx = _gridPeChecks.Rows.Add(c.Passed ? "✓" : (c.IsWarningOnly ? "⚠" : "✗"), c.Name, c.Detail);
+                _gridPeChecks.Rows[idx].Cells[0].Style.ForeColor = c.Passed ? Theme.AccentGreen : (c.IsWarningOnly ? Theme.AccentAmber : Theme.AccentRed);
+            }
+        }
+
         private void OnCreateWinPeKitClick(object sender, EventArgs e)
         {
-            using (var fbd = new FolderBrowserDialog { Description = "Chọn thư mục xuất bộ tạo USB Boot WinPE RamTest Pro" })
+            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            if (_machine == null || !_machine.IsWinPe)
             {
-                fbd.SelectedPath = AppDomain.CurrentDomain.BaseDirectory;
-                if (fbd.ShowDialog() != DialogResult.OK) return;
-                try
+                using (var fbd = new FolderBrowserDialog { Description = "Chọn thư mục xuất bộ tạo USB Boot WinPE RamTest Pro" })
                 {
-                    string outDir = Path.Combine(fbd.SelectedPath, "RamTestPro_WinPE_Kit");
-                    WinPeBuilder.CreateKit(outDir);
+                    fbd.SelectedPath = baseDir;
+                    if (fbd.ShowDialog() != DialogResult.OK) return;
+                    baseDir = fbd.SelectedPath;
+                }
+            }
+            try
+            {
+                string outDir = Path.Combine(baseDir, "RamTestPro_WinPE_Kit");
+                WinPeBuilder.CreateKit(outDir);
+                var pre = WinPeBuilder.RunPreflight();
+                RefreshWinPePreflight();
+                if (pre.ReadyToBuild)
+                {
+                    var ans = MessageBox.Show(
+                        "Đã xuất bộ tạo USB Boot WinPE chuẩn tại:\n" + outDir + "\n\nMáy đã đủ Windows ADK + WinPE add-on. Bạn có muốn chạy 'Tao_USB_WinPE_RamTestPro.cmd' để tạo ISO / USB ngay không?",
+                        "Bộ tạo USB Boot WinPE", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                    if (ans == DialogResult.Yes)
+                        Process.Start(new ProcessStartInfo(Path.Combine(outDir, "Tao_USB_WinPE_RamTestPro.cmd")) { UseShellExecute = true, WorkingDirectory = outDir });
+                    else
+                        try { Process.Start("explorer.exe", outDir); } catch { }
+                }
+                else
+                {
                     MessageBox.Show(
-                        "Đã xuất bộ tạo USB Boot WinPE tại:\n" + outDir + "\n\nChạy chuột phải 'Tao_USB_WinPE_RamTestPro.cmd' → Run as administrator để tạo USB hoặc ISO (chạy được với Ventoy kèm PCMemTest UEFI).",
+                        "Đã xuất bộ tạo USB Boot WinPE tại:\n" + outDir + "\n\nGồm: Tao_USB_WinPE_RamTestPro.cmd (3 chế độ: ISO / USB ≤32GB / USB >32GB 2 phân vùng), Cai_ADK_Nhanh.cmd, startnet.cmd (có CLI fallback) và HUONG_DAN.txt.\n\nCài Windows ADK (chỉ cần tích Deployment Tools) + WinPE add-on rồi chạy file .cmd bằng quyền Admin!",
                         "Bộ tạo USB Boot WinPE", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     try { Process.Start("explorer.exe", outDir); } catch { }
                 }
-                catch (Exception ex)
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Lỗi xuất bộ WinPE: " + ex.Message, "RamTest Pro", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void OnVerifyWinPeMediaClick(object sender, EventArgs e)
+        {
+            using (var fbd = new FolderBrowserDialog { Description = "Chọn ổ USB Boot (VD: F:\\) hoặc thư mục WinPE để kiểm định" })
+            {
+                if (fbd.ShowDialog() != DialogResult.OK) return;
+                var rep = WinPeBuilder.VerifyMedia(fbd.SelectedPath);
+                _lblPeSummary.Text = (rep.AllPassed ? "✓ KIỂM ĐỊNH ĐẠT: " : "✗ KIỂM ĐỊNH CHƯA ĐẠT: ") + rep.TargetPath;
+                _lblPeSummary.ForeColor = rep.AllPassed ? Theme.AccentGreen : Theme.AccentRed;
+                _gridPeChecks.Rows.Clear();
+                foreach (var c in rep.Checks)
                 {
-                    MessageBox.Show("Lỗi xuất bộ WinPE: " + ex.Message, "RamTest Pro", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    int idx = _gridPeChecks.Rows.Add(c.Passed ? "✓" : (c.IsWarningOnly ? "⚠" : "✗"), c.Name, c.Detail);
+                    _gridPeChecks.Rows[idx].Cells[0].Style.ForeColor = c.Passed ? Theme.AccentGreen : (c.IsWarningOnly ? Theme.AccentAmber : Theme.AccentRed);
                 }
+            }
+        }
+
+        private async void OnSyncUsbReportsClick(object sender, EventArgs e)
+        {
+            var btn = sender as Button;
+            if (btn != null) btn.Enabled = false;
+            try
+            {
+                int up = 0, fail = 0;
+                List<string> urls = null;
+                await System.Threading.Tasks.Task.Run(() => { urls = DiagnosticsReporter.SyncUsbPendingReports(out up, out fail); });
+                if (up == 0 && fail == 0)
+                {
+                    MessageBox.Show("Không tìm thấy báo cáo WinPE đang chờ đồng bộ (pending_reports.jsonl) trên các ổ USB gắn vào máy.", "Đồng bộ USB → Web", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                else
+                {
+                    string detail = string.Format("Đã đồng bộ thành công {0} báo cáo WinPE lên Cloudflare Web Hub (thất bại: {1}).", up, fail);
+                    if (urls != null && urls.Count > 0) detail += "\n\nLink vừa tạo:\n" + string.Join("\n", urls);
+                    MessageBox.Show(detail, "Đồng bộ USB → Web", MessageBoxButtons.OK, fail == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+                }
+            }
+            finally
+            {
+                if (btn != null) btn.Enabled = true;
             }
         }
 
@@ -1340,7 +1435,35 @@ namespace RamTestPro
                 FlightRecorder.AppendHistory(caseId, _lastTestedMB, _engine.LastCoveragePercent, finalDiag, _lastWhea);
                 DiagnosticsReporter.ReportRamDiagnosisAsync(finalDiag, _lastWhea, _engine.LastRunUsedAwe);
 
-                // Auto-upload EVERY test session to Cloudflare Web Hub (queued offline if no network)
+                // Auto-export full HTML + BadMemoryList directly to USB when running in WinPE or --out specified!
+                if (_winPeAuto || (_machine != null && _machine.IsWinPe) || !string.IsNullOrEmpty(_winPeOutDir))
+                {
+                    try
+                    {
+                        string saveDir = !string.IsNullOrEmpty(_winPeOutDir) ? _winPeOutDir : AppDomain.CurrentDomain.BaseDirectory;
+                        Directory.CreateDirectory(saveDir);
+                        var memSave = HardwareInfo.GetMemoryStatus();
+                        string autoHtml = RamTestEngine.ExportHtmlReport(
+                            saveDir, _machine, memSave, _sticks, finalDiag, _lastWhea,
+                            _engine.Errors, _engine.PatternResults, _engine.LastBenchmark, _engine.LastLatencyLadder,
+                            _lastTestedMB, _lastElapsed, _engine.LastAverageSpeedMBps, _engine.LastRunUsedAwe,
+                            caseId, _engine.LastReclaimedMB, _previousRun, _currentSpdDump,
+                            _lastDimmLocate, _lastThermalAnalysis, _lastThermalSamples);
+                        _txtLog.AppendText("[WinPE Auto-Save] Đã tự lưu báo cáo HTML ra USB: " + autoHtml + Environment.NewLine);
+                        if (finalDiag.FaultyPhysicalPages.Count > 0)
+                        {
+                            string bat = Path.Combine(saveDir, "CachLy_RAM_Hong.bat");
+                            File.WriteAllText(bat, AweMemoryManager.BuildBadMemoryScript(finalDiag.FaultyPhysicalPages));
+                            _txtLog.AppendText("[WinPE Auto-Save] Đã tự lưu script cách ly PFN: " + bat + Environment.NewLine);
+                        }
+                    }
+                    catch (Exception exSave)
+                    {
+                        _txtLog.AppendText("[WinPE Auto-Save] Lỗi ghi USB: " + exSave.Message + Environment.NewLine);
+                    }
+                }
+
+                // Auto-upload EVERY test session to Cloudflare Web Hub (queued offline onto USB if no network)
                 var reportCtx = BuildCurrentReportContext(finalDiag);
                 _lastCloudReport = await DiagnosticsReporter.UploadFullReportAsync(reportCtx, true);
                 if (_lastCloudReport != null && _lastCloudReport.Success)
@@ -1533,7 +1656,7 @@ namespace RamTestPro
         {
             var mem = HardwareInfo.GetMemoryStatus();
             var diag = _engine.AnalyzeErrors(_lastWhea, _sticks.Count);
-            string dir = AppDomain.CurrentDomain.BaseDirectory;
+            string dir = !string.IsNullOrEmpty(_winPeOutDir) ? _winPeOutDir : AppDomain.CurrentDomain.BaseDirectory;
             string caseId = _txtCaseId != null ? _txtCaseId.Text.Trim() : "";
             string path = RamTestEngine.ExportHtmlReport(
                 dir, _machine, mem, _sticks, diag, _lastWhea,
@@ -1542,8 +1665,9 @@ namespace RamTestPro
                 _lastTestedMB, _lastElapsed, _engine.LastAverageSpeedMBps, _engine.LastRunUsedAwe,
                 caseId, _engine.LastReclaimedMB, _previousRun, _currentSpdDump,
                 _lastDimmLocate, _lastThermalAnalysis, _lastThermalSamples);
-            MessageBox.Show("Đã xuất: " + path, "RamTest Pro", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            try { Process.Start(path); } catch { }
+            MessageBox.Show("Đã xuất báo cáo đầy đủ:\n" + path, "RamTest Pro", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            if (_machine == null || !_machine.IsWinPe)
+                try { Process.Start(path); } catch { }
         }
     }
 }

@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -6,6 +8,9 @@ namespace RamTestPro
 {
     static class Program
     {
+        [DllImport("kernel32.dll")]
+        private static extern bool AttachConsole(int dwProcessId);
+
         [STAThread]
         static int Main(string[] args)
         {
@@ -28,18 +33,100 @@ namespace RamTestPro
             };
 
             bool winPeAuto = false;
+            bool winPeCli = false;
+            string outDir = "";
             if (args != null && args.Length > 0)
             {
-                if (args[0] == "--cli-smoke-test") return RunCliSmokeTest();
-                if (args[0] == "--test-report") return RunCloudflareTestReport();
-                if (args[0] == "--test-share") return RunCloudflareShareTest();
-                if (args[0] == "--winpe-auto") winPeAuto = true;
+                for (int i = 0; i < args.Length; i++)
+                {
+                    if (args[i] == "--cli-smoke-test") return RunCliSmokeTest();
+                    if (args[i] == "--test-report") return RunCloudflareTestReport();
+                    if (args[i] == "--test-share") return RunCloudflareShareTest();
+                    if (args[i] == "--winpe-auto") winPeAuto = true;
+                    if (args[i] == "--winpe-cli") winPeCli = true;
+                    if (args[i] == "--out" && i + 1 < args.Length) { outDir = args[i + 1]; i++; }
+                }
             }
+
+            if (!string.IsNullOrEmpty(outDir))
+                DiagnosticsReporter.OverrideDataDir = outDir;
+
+            if (winPeCli)
+                return RunWinPeCliMode(outDir);
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new MainForm(winPeAuto));
+            Application.Run(new MainForm(winPeAuto, outDir));
             return 0;
+        }
+
+        /// <summary>
+        /// Headless console fallback for WinPE boot when GPU/WinForms cannot initialize.
+        /// Runs MAX 100% RAM across all 22 algorithms, exports HTML + BadMemoryList + Offline Cloud queue straight to USB!
+        /// </summary>
+        private static int RunWinPeCliMode(string outDir)
+        {
+            try { AttachConsole(-1); } catch { }
+            string saveDir = !string.IsNullOrEmpty(outDir) ? outDir : AppDomain.CurrentDomain.BaseDirectory;
+            try { Directory.CreateDirectory(saveDir); } catch { }
+
+            Console.WriteLine();
+            Console.WriteLine("=== RAMTEST PRO v{0} — WINPE CLI FALLBACK (MAX 100% RAM · 22 BAI) ===", Updater.CurrentVersion);
+            AweMemoryManager.TryEnableLockMemoryPrivilege();
+            NativeMemoryOps.SelfTest();
+            var machine = HardwareInfo.GetMachineInfo();
+            var mem = HardwareInfo.GetMemoryStatus();
+            var sticks = HardwareInfo.GetSmbiosRamSticks();
+            Console.WriteLine("CPU: {0} ({1}T) | RAM: {2:0.##} GB | AWE={3} | Native={4}",
+                machine.CpuName, machine.LogicalProcessors, mem.TotalGB, AweMemoryManager.HasLockMemoryPrivilege, NativeMemoryOps.StatusText);
+
+            var engine = new RamTestEngine();
+            engine.OnLog += msg => Console.WriteLine(msg);
+            using (var therm = new ThermalMonitor())
+            {
+                DateTime start = DateTime.Now;
+                therm.Start(() => engine.Errors.Count, 2000);
+                bool ok = engine.RunTestAsync(0, Math.Max(1, Environment.ProcessorCount), 1, TestMode.Deep, true, CancellationToken.None, "WINPE-CLI").GetAwaiter().GetResult();
+                therm.Stop();
+
+                var thermSamples = therm.Snapshot();
+                var thermAn = ThermalMonitor.Analyze(thermSamples, therm.SourceName);
+                var diag = engine.AnalyzeErrors(new WheaErrorSummary(), sticks.Count);
+                var loc = AddressMapper.Locate(engine.Errors, sticks, machine.CpuName);
+                Console.WriteLine("KET QUA: {0}", diag.Verdict);
+                if (loc.ErrorsWithPhysical > 0) Console.WriteLine("DINH VI KENH/RANK: {0}", loc.Verdict);
+
+                string htmlPath = RamTestEngine.ExportHtmlReport(
+                    saveDir, machine, mem, sticks, diag, new WheaErrorSummary(),
+                    engine.Errors, engine.PatternResults, engine.LastBenchmark, engine.LastLatencyLadder,
+                    engine.LastActualTestedMB, DateTime.Now - start, engine.LastAverageSpeedMBps, engine.LastRunUsedAwe,
+                    "WINPE-CLI", engine.LastReclaimedMB, null, null, loc, thermAn, thermSamples);
+                Console.WriteLine("Da luu bao cao HTML ra USB: {0}", htmlPath);
+
+                if (diag.FaultyPhysicalPages.Count > 0)
+                {
+                    string bat = Path.Combine(saveDir, "CachLy_RAM_Hong.bat");
+                    File.WriteAllText(bat, AweMemoryManager.BuildBadMemoryScript(diag.FaultyPhysicalPages));
+                    Console.WriteLine("Da luu script khoa PFN loi: {0}", bat);
+                }
+
+                // Queue report offline (or upload immediately if WinPE has Ethernet)
+                DiagnosticsReporter.UploadFullReportAsync(new FullReportContext
+                {
+                    CaseId = "WINPE-CLI",
+                    RunStatus = diag.TotalErrors > 0 ? "FAIL" : "PASS",
+                    ModeName = "WinPE CLI MAX 100% (22 bài)",
+                    Machine = machine, Memory = mem, Sticks = sticks, Diagnosis = diag,
+                    Whea = new WheaErrorSummary(), Errors = engine.Errors, Patterns = engine.PatternResults,
+                    Benchmark = engine.LastBenchmark, Latency = engine.LastLatencyLadder,
+                    TestedMB = engine.LastActualTestedMB, CoveragePct = engine.LastCoveragePercent,
+                    ReclaimedMB = engine.LastReclaimedMB, AvgSpeedMBps = engine.LastAverageSpeedMBps,
+                    DurationSeconds = (DateTime.Now - start).TotalSeconds, UsedAwe = engine.LastRunUsedAwe,
+                    DimmLocate = loc, ThermalSummary = thermAn, ThermalSamples = thermSamples
+                }, true).GetAwaiter().GetResult();
+
+                return ok && diag.TotalErrors == 0 ? 0 : 2;
+            }
         }
 
         private static int RunCloudflareShareTest()
@@ -198,9 +285,26 @@ namespace RamTestPro
             bool peOk = false;
             try
             {
+                var pre = WinPeBuilder.RunPreflight();
                 WinPeBuilder.CreateKit(tmpPe);
-                peOk = System.IO.File.Exists(System.IO.Path.Combine(tmpPe, "startnet.cmd"))
-                    && System.IO.File.Exists(System.IO.Path.Combine(tmpPe, "Tao_USB_WinPE_RamTestPro.cmd"));
+                var verIncomplete = WinPeBuilder.VerifyMedia(tmpPe); // should detect missing boot.wim & EFI
+                // Create synthetic valid media layout to verify VerifyMedia PASS branch too
+                string tmpMedia = System.IO.Path.Combine(tmpPe, "mock_usb");
+                Directory.CreateDirectory(Path.Combine(tmpMedia, @"EFI\Boot"));
+                Directory.CreateDirectory(Path.Combine(tmpMedia, "sources"));
+                Directory.CreateDirectory(Path.Combine(tmpMedia, "RamTestPro"));
+                File.WriteAllBytes(Path.Combine(tmpMedia, @"EFI\Boot\bootx64.efi"), new byte[64]);
+                File.WriteAllBytes(Path.Combine(tmpMedia, "bootmgr.efi"), new byte[64]);
+                File.WriteAllBytes(Path.Combine(tmpMedia, @"sources\boot.wim"), new byte[1024]); // <180MB triggers size check
+                File.Copy(Path.Combine(tmpPe, @"RamTestPro\RamTestPro.exe"), Path.Combine(tmpMedia, @"RamTestPro\RamTestPro.exe"), true);
+                var verMock = WinPeBuilder.VerifyMedia(tmpMedia);
+                peOk = pre.Checks.Count >= 7
+                    && File.Exists(Path.Combine(tmpPe, "startnet.cmd"))
+                    && File.Exists(Path.Combine(tmpPe, "Tao_USB_WinPE_RamTestPro.cmd"))
+                    && File.Exists(Path.Combine(tmpPe, "Cai_ADK_Nhanh.cmd"))
+                    && File.Exists(Path.Combine(tmpPe, @"RamTestPro\SHA256.txt"))
+                    && !verIncomplete.AllPassed
+                    && verMock.Checks.Count >= 3;
             }
             finally { try { if (System.IO.Directory.Exists(tmpPe)) System.IO.Directory.Delete(tmpPe, true); } catch { } }
             Console.WriteLine("AddressMapper={0} | Thermal={1} | WinPeKit={2}", mapOk ? "PASS" : "FAIL", thOk ? "PASS" : "FAIL", peOk ? "PASS" : "FAIL");

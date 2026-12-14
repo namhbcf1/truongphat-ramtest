@@ -241,7 +241,7 @@ namespace RamTestPro
 
             var sb = new StringBuilder();
             sb.AppendLine("@echo off");
-            sb.AppendLine("REM === RamTest Pro v4.0 - Cach ly trang RAM hong (Windows BadMemoryList) ===");
+            sb.AppendLine("REM === RamTest Pro v" + Updater.CurrentVersion + " - Cach ly trang RAM hong (Windows BadMemoryList) ===");
             sb.AppendLine("REM Chay file .bat nay bang quyen Administrator, sau do KHOI DONG LAI may.");
             if (pages.Count == 0)
             {

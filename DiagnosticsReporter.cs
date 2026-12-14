@@ -56,7 +56,7 @@ namespace RamTestPro
         public const string CollectorUrl = BaseUrl + "/v1/events";
         public const string ReportsUrl = BaseUrl + "/v1/reports";
         public const string DashboardUrl = BaseUrl + "/";
-        public const string AppVersion = "2.2.0";
+        public const string AppVersion = "2.3.0";
 
         private static int _osBuild = 0;
         private static string _model;
@@ -71,13 +71,17 @@ namespace RamTestPro
             try { ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; } catch { }
         }
 
+        public static string OverrideDataDir = "";
+
         private static string DataDir
         {
             get
             {
-                string dir = HardwareInfo.DetectWinPe()
-                    ? AppDomain.CurrentDomain.BaseDirectory
-                    : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RamTestPro");
+                string dir = !string.IsNullOrEmpty(OverrideDataDir)
+                    ? OverrideDataDir
+                    : (HardwareInfo.DetectWinPe()
+                        ? AppDomain.CurrentDomain.BaseDirectory
+                        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RamTestPro"));
                 try { Directory.CreateDirectory(dir); } catch { }
                 return dir;
             }
@@ -245,6 +249,48 @@ namespace RamTestPro
                 FlushQueueFile(EventQueuePath, CollectorUrl);
                 FlushQueueFile(ReportQueuePath, ReportsUrl);
             });
+        }
+
+        public static List<string> SyncUsbPendingReports(out int uploaded, out int failed)
+        {
+            uploaded = 0;
+            failed = 0;
+            var urls = new List<string>();
+            if (Environment.GetEnvironmentVariable("RAMTESTPRO_NO_TELEMETRY") == "1") return urls;
+
+            var queues = WinPeBuilder.FindPendingUsbQueues();
+            foreach (string qPath in queues)
+            {
+                lock (_queueLock)
+                {
+                    try
+                    {
+                        if (!File.Exists(qPath)) continue;
+                        var lines = File.ReadAllLines(qPath, Encoding.UTF8);
+                        var rem = new List<string>();
+                        foreach (string ln in lines)
+                        {
+                            string t = (ln ?? "").Trim();
+                            if (t.Length == 0) continue;
+                            string st, resp;
+                            if (PostRawJson(ReportsUrl, t, out st, out resp))
+                            {
+                                uploaded++;
+                                var mUrl = Regex.Match(resp, "\"url\"\\s*:\\s*\"([^\"]+)\"");
+                                if (mUrl.Success) urls.Add(mUrl.Groups[1].Value);
+                            }
+                            else
+                            {
+                                if (!st.Contains("HTTP 400")) { rem.Add(t); failed++; }
+                            }
+                        }
+                        if (rem.Count == 0) File.Delete(qPath);
+                        else File.WriteAllLines(qPath, rem, Encoding.UTF8);
+                    }
+                    catch { failed++; }
+                }
+            }
+            return urls;
         }
 
         public static bool SendSync(
@@ -591,6 +637,8 @@ namespace RamTestPro
         }
     }
 }
+
+
 
 
 

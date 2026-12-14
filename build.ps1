@@ -35,7 +35,7 @@ $manifestArg = if (Test-Path "app.manifest") { "/win32manifest:app.manifest" } e
     /r:System.IO.Compression.FileSystem.dll `
     /r:System.Management.dll `
     /r:System.Windows.Forms.dll `
-    AssemblyInfo.cs Program.cs HardwareInfo.cs SpdAnalyzer.cs AddressMapper.cs ThermalMonitor.cs WinPeBuilder.cs AdvancedDiagnostics.cs GpuSharedRamStressor.cs NativeMemoryOps.cs AweMemoryManager.cs FlightRecorder.cs DiagnosticsReporter.cs Updater.cs RamTestEngine.cs VisualControls.cs MainForm.cs
+    AssemblyInfo.cs Program.cs HardwareInfo.cs SpdAnalyzer.cs DonorSpdGenerator.cs SpdHardwareBridge.cs AddressMapper.cs ThermalMonitor.cs WinPeBuilder.cs AdvancedDiagnostics.cs GpuSharedRamStressor.cs NativeMemoryOps.cs AweMemoryManager.cs FlightRecorder.cs DiagnosticsReporter.cs Updater.cs RamTestEngine.cs VisualControls.cs MainForm.cs
 
 if ($LASTEXITCODE -ne 0) { throw "Build failed with exit code $LASTEXITCODE" }
 

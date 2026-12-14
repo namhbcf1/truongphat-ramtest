@@ -42,6 +42,7 @@ namespace RamTestPro
                     if (args[i] == "--cli-smoke-test") return RunCliSmokeTest();
                     if (args[i] == "--test-report") return RunCloudflareTestReport();
                     if (args[i] == "--test-share") return RunCloudflareShareTest();
+                    if (args[i] == "--capture-ws3" && i + 1 < args.Length) { Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false); using (var mf = new MainForm(false, "")) { mf.CaptureWs3Screenshots(args[i + 1]); } return 0; }
                     if (args[i] == "--export-winpe-kit" && i + 1 < args.Length) { WinPeBuilder.CreateKit(args[i + 1]); return 0; }
                     if (args[i] == "--winpe-auto") winPeAuto = true;
                     if (args[i] == "--winpe-cli") winPeCli = true;
@@ -402,6 +403,33 @@ namespace RamTestPro
                 rdtscOk ? "PASS" : "FAIL", rdtscCal.BaseCycles, rdtscCal.PeakConflictCycles,
                 famOk ? "PASS" : "FAIL", smbiosOk ? "PASS" : "FAIL", ckptOk ? "PASS" : "FAIL");
 
+            // Verify v2.7.0: No-POST DRAM IC Marking Decoder + 12 JEDEC Donor SPD Presets + Hardware Bridge Safety Guard
+            var icD4 = DonorSpdGenerator.DecodeIcMarking("K4A8G085WC-BCTD", 8, false);
+            var icD5 = DonorSpdGenerator.DecodeIcMarking("H5CG48AGBDX018", 8, false);
+            var icD3 = DonorSpdGenerator.DecodeIcMarking("MT41K512M8DA-125", 16, true);
+            var icFb = DonorSpdGenerator.DecodeIcMarking("D9ZFW", 8, false);
+            bool icOk = icD4.Recognized && icD4.DramGeneration == "DDR4" && icD4.CalculatedCapacityMB == 8192 && icD4.SpeedMTs == 2666
+                && icD5.Recognized && icD5.DramGeneration == "DDR5" && icD5.CalculatedCapacityMB == 16384 && icD5.SpeedMTs == 5600
+                && icD3.Recognized && icD3.DramGeneration == "DDR3" && icD3.CalculatedCapacityMB == 8192 && icD3.SpeedMTs == 1600 && icD3.IsLowVoltageDdr3L
+                && icFb.Recognized && icFb.DramGeneration == "DDR4" && icFb.SpeedMTs == 3200;
+
+            var presets = DonorSpdGenerator.GetPresets();
+            int presetPass = 0;
+            for (int i = 0; i < presets.Count; i++)
+            {
+                byte[] bin = DonorSpdGenerator.BuildJedecSpd(presets[i]);
+                var dec = SpdAnalyzer.DecodeBytes(bin, presets[i].PresetId + ".bin");
+                if (dec.ValidFile && dec.AllCrcValid && dec.LinterWarnings.Count == 0 && dec.CapacityMB > 0 && dec.SpeedMTs >= 1333)
+                    presetPass++;
+            }
+            bool donorOk = presets.Count == 12 && presetPass == presets.Count;
+
+            var targets = SpdHardwareBridge.DiscoverTargets();
+            var ddr5Guard = SpdHardwareBridge.ReadSpd(new SpdBridgeTarget { Type = SpdBridgeTargetType.Ch341AUsb, Id = "CH341:0", CliArg = "0" }, 0x50, 1024, false);
+            bool bridgeOk = targets.Count >= 2 && !ddr5Guard.Success && ddr5Guard.Message.Contains("DDR5");
+            Console.WriteLine("v2.7.0 Self-Test: IcDecoder={0} | DonorPresets={1} ({2}/{3}) | HwBridge={4}",
+                icOk ? "PASS" : "FAIL", donorOk ? "PASS" : "FAIL", presetPass, presets.Count, bridgeOk ? "PASS" : "FAIL");
+
             string report = RamTestEngine.ExportHtmlReport(
                 AppDomain.CurrentDomain.BaseDirectory, machine, mem, sticks, diag, whea,
                 engine.Errors, engine.PatternResults, bench, latPts,
@@ -409,7 +437,7 @@ namespace RamTestPro
                 bsodLive, "https://ramtestpro-reports.bangachieu2.workers.dev/r/TP-SMOKE1");
             Console.WriteLine("FULL HTML Report ({0} tests): {1}", engine.PatternResults.Count, report);
             return ok && nativeOk && spdOk && mapOk && thOk && peOk && addrOk && xmpOk && dumpOk && wizOk && qrOk && coldOk
-                && gpuOk && rdtscOk && famOk && smbiosOk && ckptOk
+                && gpuOk && rdtscOk && famOk && smbiosOk && ckptOk && icOk && donorOk && bridgeOk
                 && diag.TotalErrors == 0 && engine.PatternResults.Count == 23 && latPts.Count >= 6 ? 0 : 1;
         }
     }

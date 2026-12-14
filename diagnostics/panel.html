@@ -208,6 +208,28 @@
         </div>
       </div>
     </div>
+    <div class="card">
+      <div class="controls" style="margin-bottom:10px">
+        <h2 style="margin:0;color:var(--amber);font-size:16px">🔌 Cứu hộ RAM không lên hình (No-POST · Giải mã lưng chip IC &amp; Sơ đồ đo VOM)</h2>
+        <div class="space"></div>
+        <button id="btnVom3" onclick="showVom('DDR3')">📐 Đo VOM DDR3</button>
+        <button id="btnVom4" onclick="showVom('DDR4')">📐 Đo VOM DDR4</button>
+        <button id="btnVom5" onclick="showVom('DDR5')">📐 Đo VOM DDR5</button>
+      </div>
+      <div class="grid-2">
+        <div>
+          <div class="controls" style="margin-bottom:8px">
+            <input id="icInput" value="K4A8G085WC-BCTD" placeholder="Nhập mã in trên chip DRAM (K4A..., H5CG..., MT40A..., D9ZFW...)" style="flex:1;min-width:190px;font-family:Consolas,monospace;text-transform:uppercase">
+            <select id="icChips"><option value="8">8 chip</option><option value="16">16 chip</option><option value="4">4 chip</option></select>
+            <button id="btnDecodeIc" class="primary">🔎 Giải mã IC</button>
+          </div>
+          <div id="icOut" class="alert-box alert-ok">Nhập chữ trên chip nhớ DRAM để xác định DDR3/4/5, mật độ chip, tổng dung lượng &amp; tốc độ JEDEC trước khi tạo file .bin trong RamTest Pro.</div>
+        </div>
+        <div>
+          <pre id="vomBox" class="hex" style="height:220px;white-space:pre-wrap"></pre>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- TAB 3: APP CRASHES & BSOD -->
@@ -730,6 +752,42 @@ $('spdDiffB').onchange = async e => {
 $('reload').onclick = load; $('days').onchange = load;
 $('qRun').oninput = render; $('fStatus').onchange = render;
 $('qIss').oninput = render; $('fCode').onchange = render;
+
+function decodeIcWeb() {
+  const s = ($('icInput').value || '').trim().toUpperCase().replace(/\s+|_/g, '');
+  const chips = Number($('icChips').value || 8);
+  let mfg = 'Unknown', gen = 'DDR4', gb = 8, bits = 8, spd = 3200, lv = false, ok = false;
+  if (s.startsWith('K4B')) { ok=true; mfg='Samsung'; gen='DDR3'; lv=s.includes('BY')||s.includes('BH'); gb=s.includes('8G')?8:(s.includes('4G')?4:2); bits=s.includes('16')?16:8; spd=s.includes('MA')?1866:(s.includes('H9')?1333:1600); }
+  else if (s.startsWith('K4A')) { ok=true; mfg='Samsung'; gen='DDR4'; gb=s.includes('AG')?16:(s.includes('8G')?8:4); bits=s.includes('16')?16:8; spd=s.includes('WE')?3200:(s.includes('TD')?2666:(s.includes('RC')?2400:3200)); }
+  else if (s.startsWith('K4R')) { ok=true; mfg='Samsung'; gen='DDR5'; gb=s.includes('BG')?32:(s.includes('CG')?24:16); bits=s.includes('16')?16:8; spd=(s.includes('WM')||s.includes('XK'))?5600:4800; }
+  else if (s.startsWith('H5T')) { ok=true; mfg='SK Hynix'; gen='DDR3'; lv=s.startsWith('H5TC'); gb=s.includes('8G')?8:(s.includes('4G')?4:2); bits=s.includes('G6')||s.includes('16')?16:8; spd=s.includes('RD')?1866:1600; }
+  else if (s.startsWith('H5AN')) { ok=true; mfg='SK Hynix'; gen='DDR4'; gb=s.includes('AG')?16:(s.includes('8G')?8:4); bits=s.includes('6N')||s.includes('16')?16:8; spd=s.includes('XN')?3200:(s.includes('VK')?2666:(s.includes('UH')?2400:3200)); }
+  else if (s.startsWith('H5CG')) { ok=true; mfg='SK Hynix'; gen='DDR5'; gb=s.includes('D8')?24:16; bits=s.includes('46')?16:8; spd=(s.includes('018')||s.includes('021'))?5600:4800; }
+  else if (s.startsWith('MT41')) { ok=true; mfg='Micron'; gen='DDR3'; lv=s.startsWith('MT41K'); gb=s.includes('1G8')?8:4; bits=s.includes('M16')?16:8; spd=s.includes('107')?1866:1600; }
+  else if (s.startsWith('MT40A')) { ok=true; mfg='Micron'; gen='DDR4'; gb=(s.includes('2G8')||s.includes('1G16'))?16:8; bits=(s.includes('M16')||s.includes('G16'))?16:8; spd=s.includes('062')?3200:(s.includes('075')?2666:2400); }
+  else if (s.startsWith('MT60B')) { ok=true; mfg='Micron'; gen='DDR5'; gb=s.includes('3G8')?24:16; bits=s.includes('G16')?16:8; spd=s.includes('56')?5600:4800; }
+  else if (s.startsWith('D9')||s.startsWith('D8')) { ok=true; mfg='Micron FBGA'; gen=s.startsWith('D8')?'DDR5':'DDR4'; gb=16; if (s.startsWith('D9')&&!s.includes('XPF')) gb=8; spd=s.startsWith('D8')?5600:((s.includes('ZFW')||s.includes('WQV'))?3200:2666); }
+  else if (s.startsWith('NT5')||s.startsWith('NT6')) { ok=true; mfg='Nanya'; gen=s.startsWith('NT6')?'DDR5':(s.startsWith('NT5CC')?'DDR3':'DDR4'); gb=s.startsWith('NT6')?16:(s.startsWith('NT5CC')?4:8); spd=gen==='DDR5'?4800:(gen==='DDR3'?1600:3200); }
+  else if (s.startsWith('CXD')) { ok=true; mfg='CXMT'; gen=s.startsWith('CXDB5')?'DDR5':'DDR4'; gb=gen==='DDR5'?16:8; spd=gen==='DDR5'?4800:3200; }
+  const out = $('icOut');
+  if (!ok) { out.className='alert-box alert-warn'; out.textContent='Chưa nhận diện được mã chip. Mở tab "Cứu RAM Không Lên" trên app RamTest Pro để chọn Preset thủ công.'; return; }
+  const capGb = (gb / 8) * chips;
+  const ranks = Math.max(1, Math.floor(chips / Math.max(4, Math.floor(64 / bits))));
+  out.className = 'alert-box alert-ok';
+  out.innerHTML = `<b>${mfg} · ${gen}${lv?'L':''} · ${gb}Gb x${bits} · ${spd} MT/s</b><br>Với ${chips} chip trên thanh: <b>${capGb} GB (${ranks}Rx${bits})</b>. Nạp bằng mạch ngoài hoặc mở RamTest Pro v2.7+ -> tab Cứu RAM Không Lên để sinh file .bin.`;
+  showVom(gen);
+}
+function showVom(gen) {
+  const g = {
+    DDR3: '=== ĐO VOM DDR3 (240-pin) ===\n• Pin 236 (VDDSPD 3.3V): >500 Ω (Chập = tụ cạnh chip SPD 8 chân)\n• Pin 51/54/170 (VDD 1.5V/1.35V): >20 Ω\n• Pin 118 (SCL) & 238 (SDA): Thang Diode ~0.5V cân nhau\n• Nạp 24C02 bằng CH341A (3.3V) hoặc Arduino SPD-RW.',
+    DDR4: '=== ĐO VOM DDR4 (288-pin) ===\n• Pin 284 (VDDSPD 2.5-3.3V): Không chập GND\n• Pin 287/288 (VPP 2.5V): Chập <10Ω -> kiểm tụ hoặc chết DRAM\n• Pin VDD (1.2V): Chập <1.5Ω -> tìm tụ MLCC chạm\n• Pin 141 (SCL) & 285 (SDA): Thang Diode ~0.5V đều nhau\n• Chip EE1004 (512B): Cần chuyển page SPA0(0x36)/SPA1(0x37); khóa RSWP cần xung VHV 9V.',
+    DDR5: '=== ĐO VOM DDR5 (288-pin) ===\n⚠ CẤM kẹp thẳng 3.3V CH341A vào SPD5118/PMIC!\n• Pin 4/5 (VIN_BULK 5V): Chập <5Ω = lỗi tụ nguồn vào hoặc PMIC\n• Cuộn dây L1/L2 PMIC (VDD 1.1V): Chập <1-3Ω = chết chip DRAM\n• Pin 145 (HSCL) & 146 (HSDA): Đường SPD5118 1.0-1.8V\n• Đọc/nạp SPD5118 (1024B): Dùng SPD-Reader-Writer adapter DDR5 hoặc mẹo Dual-Slot SMBus.'
+  };
+  $('vomBox').textContent = g[gen] || g.DDR4;
+}
+$('btnDecodeIc').onclick = decodeIcWeb;
+$('icInput').onkeydown = e => { if (e.key === 'Enter') decodeIcWeb(); };
+decodeIcWeb();
 load();
 </script>
 </body>

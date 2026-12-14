@@ -87,6 +87,19 @@ namespace RamTestPro
         private Button _btnSpdFixCrc;
         private Button _btnSpdSyncPcb;
 
+        // Page 2b: No-POST Dead RAM Rescue & Programmer Bridge
+        private ComboBox _cmbProgTarget;
+        private ComboBox _cmbProgAddr;
+        private ComboBox _cmbProgSize;
+        private CheckBox _chkDdr5Adapter;
+        private TextBox _txtIcMarking;
+        private ComboBox _cmbIcChipCount;
+        private ComboBox _cmbIcForm;
+        private ComboBox _cmbDonorPreset;
+        private TextBox _txtDonorSummary;
+        private TextBox _txtRescueConsole;
+        private byte[] _generatedDonorSpd;
+
         // Page 3: Thermal & Voltage Monitor
         private Label _lblThermCpu;
         private Label _lblThermRam;
@@ -373,7 +386,12 @@ namespace RamTestPro
 
             var wsSpdHw = new SubTabHost();
             wsSpdHw.AddTab("🧬 SPD / FW Lab (.bin)", BuildSpdLabPage());
+            wsSpdHw.AddTab("🔌 Cứu RAM Không Lên (No-POST)", BuildDeadRamRescuePage());
             wsSpdHw.AddTab("🖥️ SMBIOS, WHEA && BSOD Minidump", BuildHardwarePage());
+            wsSpdHw.ActiveChanged += subIdx =>
+            {
+                if (subIdx == 1) RefreshProgrammerTargets();
+            };
             _subHosts[3] = wsSpdHw;
             _pages.Add(wsSpdHw);
 
@@ -681,20 +699,41 @@ namespace RamTestPro
 
             // Row 0: SPD Lab Actions
             var topCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10), Padding = new Padding(10, 8, 10, 8), AccentBarColor = Theme.AccentCyan };
-            var fTop = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
-            var btnOpen = CreateActionButton("📂 Mở .bin/.thp", new Size(128, 34), Theme.AccentBlue);
+            var fTop = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 1 };
+            fTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16f));
+            fTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16.5f));
+            fTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16f));
+            fTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16f));
+            fTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16.5f));
+            fTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 19f));
+
+            var smFont = new Font("Segoe UI", 8.2f, FontStyle.Bold);
+            var btnOpen = CreateActionButton("📂 Mở .bin", new Size(100, 32), Theme.AccentBlue);
+            btnOpen.Font = smFont; btnOpen.Dock = DockStyle.Fill; btnOpen.Margin = new Padding(0, 1, 4, 1);
             btnOpen.Click += OnSpdOpenClick;
-            var btnDiff = CreateActionButton("🔍 So sánh 2 file", new Size(128, 34), Color.FromArgb(51, 65, 85));
+            var btnDiff = CreateActionButton("🔍 So 2 file", new Size(100, 32), Color.FromArgb(51, 65, 85));
+            btnDiff.Font = smFont; btnDiff.Dock = DockStyle.Fill; btnDiff.Margin = new Padding(0, 1, 4, 1);
             btnDiff.Click += OnSpdDiffClick;
-            _btnSpdFixCrc = CreateActionButton("🛠 Sửa CRC-16", new Size(118, 34), Color.FromArgb(30, 41, 59));
+            _btnSpdFixCrc = CreateActionButton("🛠 Sửa CRC", new Size(100, 32), Color.FromArgb(30, 41, 59));
+            _btnSpdFixCrc.Font = smFont; _btnSpdFixCrc.Dock = DockStyle.Fill; _btnSpdFixCrc.Margin = new Padding(0, 1, 4, 1);
             _btnSpdFixCrc.Enabled = false;
             _btnSpdFixCrc.Click += OnSpdFixCrcClick;
-            _btnSpdSyncPcb = CreateActionButton("🧩 Đồng bộ PCB", new Size(124, 34), Color.FromArgb(30, 41, 59));
+            _btnSpdSyncPcb = CreateActionButton("🧩 Lên PCB", new Size(100, 32), Color.FromArgb(30, 41, 59));
+            _btnSpdSyncPcb.Font = smFont; _btnSpdSyncPcb.Dock = DockStyle.Fill; _btnSpdSyncPcb.Margin = new Padding(0, 1, 4, 1);
             _btnSpdSyncPcb.Enabled = false;
             _btnSpdSyncPcb.Click += OnSpdSyncPcbClick;
-            var btnDemo = CreateActionButton("🧪 Mẫu DDR4 lỗi", new Size(134, 34), Color.FromArgb(146, 64, 14));
+            var btnDemo = CreateActionButton("🧪 Mẫu lỗi", new Size(100, 32), Color.FromArgb(146, 64, 14));
+            btnDemo.Font = smFont; btnDemo.Dock = DockStyle.Fill; btnDemo.Margin = new Padding(0, 1, 4, 1);
             btnDemo.Click += OnSpdSampleClick;
-            fTop.Controls.AddRange(new Control[] { btnOpen, btnDiff, _btnSpdFixCrc, _btnSpdSyncPcb, btnDemo });
+            var btnRescue = CreateActionButton("🔌 Mạch nạp", new Size(100, 32), Color.FromArgb(15, 118, 110));
+            btnRescue.Font = smFont; btnRescue.Dock = DockStyle.Fill; btnRescue.Margin = new Padding(0, 1, 0, 1);
+            btnRescue.Click += (s, e) => SwitchWorkspace(3, 1);
+            fTop.Controls.Add(btnOpen, 0, 0);
+            fTop.Controls.Add(btnDiff, 1, 0);
+            fTop.Controls.Add(_btnSpdFixCrc, 2, 0);
+            fTop.Controls.Add(_btnSpdSyncPcb, 3, 0);
+            fTop.Controls.Add(btnDemo, 4, 0);
+            fTop.Controls.Add(btnRescue, 5, 0);
             topCard.Controls.Add(fTop);
             root.Controls.Add(topCard, 0, 0);
 
@@ -2324,6 +2363,428 @@ namespace RamTestPro
             MessageBox.Show("Đã xuất báo cáo đầy đủ:\n" + path, "RamTest Pro", MessageBoxButtons.OK, MessageBoxIcon.Information);
             if (_machine == null || !_machine.IsWinPe)
                 try { Process.Start(path); } catch { }
+        }
+
+        private Panel BuildDeadRamRescuePage()
+        {
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.BgDark, ColumnCount = 1, RowCount = 2 };
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 104f));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+
+            // Top Card: Direct Hardware Programmer & SMBus Control
+            var topCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10), Padding = new Padding(10, 6, 10, 6), AccentBarColor = Theme.AccentAmber };
+            var topRows = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+            topRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            topRows.RowStyles.Add(new RowStyle(SizeType.Absolute, 36f));
+            topRows.RowStyles.Add(new RowStyle(SizeType.Absolute, 42f));
+
+            var r0 = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
+            r0.Controls.Add(new Label { Text = "Mạch nạp:", AutoSize = true, Margin = new Padding(0, 6, 4, 0), ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.6f, FontStyle.Bold) });
+            _cmbProgTarget = new ComboBox { Width = 232, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Theme.SidebarBg, ForeColor = Theme.TextPrimary, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 8.6f), Margin = new Padding(0, 2, 8, 0) };
+            r0.Controls.Add(_cmbProgTarget);
+
+            r0.Controls.Add(new Label { Text = "I2C:", AutoSize = true, Margin = new Padding(0, 6, 4, 0), ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.6f, FontStyle.Bold) });
+            _cmbProgAddr = new ComboBox { Width = 88, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Theme.SidebarBg, ForeColor = Theme.TextPrimary, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 8.6f), Margin = new Padding(0, 2, 8, 0) };
+            for (int a = 0x50; a <= 0x57; a++)
+                _cmbProgAddr.Items.Add(string.Format("0x{0:X2} ({1})", a, a));
+            _cmbProgAddr.SelectedIndex = 0;
+            r0.Controls.Add(_cmbProgAddr);
+
+            r0.Controls.Add(new Label { Text = "Đời:", AutoSize = true, Margin = new Padding(0, 6, 4, 0), ForeColor = Theme.TextMuted, Font = new Font("Segoe UI", 8.6f, FontStyle.Bold) });
+            _cmbProgSize = new ComboBox { Width = 118, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Theme.SidebarBg, ForeColor = Theme.TextPrimary, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 8.6f), Margin = new Padding(0, 2, 8, 0) };
+            _cmbProgSize.Items.AddRange(new object[] { "DDR4 (512B)", "DDR3 (256B)", "DDR5 (1024B)" });
+            _cmbProgSize.SelectedIndex = 0;
+            r0.Controls.Add(_cmbProgSize);
+
+            _chkDdr5Adapter = new CheckBox { Text = "Adapter DDR5 1.8V", AutoSize = true, ForeColor = Theme.AccentAmber, Font = new Font("Segoe UI", 8.4f, FontStyle.Bold), Margin = new Padding(0, 6, 0, 0) };
+            r0.Controls.Add(_chkDdr5Adapter);
+
+            var r1 = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 7, RowCount = 1, Margin = new Padding(0, 2, 0, 0) };
+            r1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 13.0f));
+            r1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 14.5f));
+            r1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 14.5f));
+            r1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 14.5f));
+            r1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 15.0f));
+            r1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 14.5f));
+            r1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 14.0f));
+
+            var smBtn = new Font("Segoe UI", 8.2f, FontStyle.Bold);
+            var btnScanProg = CreateActionButton("🔍 Quét", new Size(80, 32), Color.FromArgb(51, 65, 85));
+            btnScanProg.Font = smBtn; btnScanProg.Dock = DockStyle.Fill; btnScanProg.Margin = new Padding(0, 2, 4, 2);
+            btnScanProg.Click += OnProgScanClick;
+            var btnReadProg = CreateActionButton("📥 Đọc SPD", new Size(80, 32), Theme.AccentBlue);
+            btnReadProg.Font = smBtn; btnReadProg.Dock = DockStyle.Fill; btnReadProg.Margin = new Padding(0, 2, 4, 2);
+            btnReadProg.Click += OnProgReadClick;
+            var btnClearRswp = CreateActionButton("🔓 Xóa RSWP", new Size(80, 32), Color.FromArgb(146, 64, 14));
+            btnClearRswp.Font = smBtn; btnClearRswp.Dock = DockStyle.Fill; btnClearRswp.Margin = new Padding(0, 2, 4, 2);
+            btnClearRswp.Click += OnProgClearRswpClick;
+            var btnWriteProg = CreateActionButton("⚡ Nạp FW", new Size(80, 32), Color.FromArgb(180, 45, 58));
+            btnWriteProg.Font = smBtn; btnWriteProg.Dock = DockStyle.Fill; btnWriteProg.Margin = new Padding(0, 2, 4, 2);
+            btnWriteProg.Click += OnProgWriteClick;
+            var btnInstallRw = CreateActionButton("⚙ SPD-RW", new Size(80, 32), Color.FromArgb(15, 118, 110));
+            btnInstallRw.Font = smBtn; btnInstallRw.Dock = DockStyle.Fill; btnInstallRw.Margin = new Padding(0, 2, 4, 2);
+            btnInstallRw.Click += OnInstallSpdRwClick;
+            var btnExportIno = CreateActionButton("📦 Code .INO", new Size(80, 32), Color.FromArgb(51, 65, 85));
+            btnExportIno.Font = smBtn; btnExportIno.Dock = DockStyle.Fill; btnExportIno.Margin = new Padding(0, 2, 4, 2);
+            btnExportIno.Click += OnExportArduinoInoClick;
+            var btnCh341Drv = CreateActionButton("↗ CH341DRV", new Size(80, 32), Color.FromArgb(51, 65, 85));
+            btnCh341Drv.Font = smBtn; btnCh341Drv.Dock = DockStyle.Fill; btnCh341Drv.Margin = new Padding(0, 2, 0, 2);
+            btnCh341Drv.Click += (s, e) => { try { Process.Start(new ProcessStartInfo("https://www.wch-ic.com/downloads/CH341PAR_EXE.html") { UseShellExecute = true }); } catch { } };
+            r1.Controls.Add(btnScanProg, 0, 0);
+            r1.Controls.Add(btnReadProg, 1, 0);
+            r1.Controls.Add(btnClearRswp, 2, 0);
+            r1.Controls.Add(btnWriteProg, 3, 0);
+            r1.Controls.Add(btnInstallRw, 4, 0);
+            r1.Controls.Add(btnExportIno, 5, 0);
+            r1.Controls.Add(btnCh341Drv, 6, 0);
+
+            topRows.Controls.Add(r0, 0, 0);
+            topRows.Controls.Add(r1, 0, 1);
+            topCard.Controls.Add(topRows);
+            root.Controls.Add(topCard, 0, 0);
+
+            // Bottom Split: Left = IC Decoder & Donor SPD Synthesizer | Right = VOM Pinout Guide & Flash Console
+            var mid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+            mid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 51f));
+            mid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 49f));
+
+            var leftCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 8, 0), AccentBarColor = Theme.AccentCyan };
+            var leftGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5 };
+            leftGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            leftGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 24f));
+            leftGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 36f));
+            leftGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 34f));
+            leftGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 42f));
+            leftGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+
+            var lblDonor = new Label { Text = "Giải mã chữ chip IC && Sinh Firmware SPD JEDEC chuẩn", Dock = DockStyle.Fill, ForeColor = Theme.AccentCyan, Font = new Font("Segoe UI", 9.2f, FontStyle.Bold), AutoEllipsis = true };
+
+            var icRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1 };
+            icRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 37f));
+            icRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 19f));
+            icRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 21f));
+            icRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 23f));
+            _txtIcMarking = new TextBox { Dock = DockStyle.Fill, BackColor = Theme.SidebarBg, ForeColor = Theme.TextPrimary, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Consolas", 9.0f), Text = "K4A8G085WC-BCTD", Margin = new Padding(0, 3, 4, 3) };
+            _cmbIcChipCount = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Theme.SidebarBg, ForeColor = Theme.TextPrimary, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 8.4f), Margin = new Padding(0, 3, 4, 3) };
+            _cmbIcChipCount.Items.AddRange(new object[] { "8 chip", "16 chip", "4 chip" });
+            _cmbIcChipCount.SelectedIndex = 0;
+            _cmbIcForm = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Theme.SidebarBg, ForeColor = Theme.TextPrimary, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 8.4f), Margin = new Padding(0, 3, 4, 3) };
+            _cmbIcForm.Items.AddRange(new object[] { "PC", "Laptop" });
+            _cmbIcForm.SelectedIndex = 0;
+            var btnDecodeIc = CreateActionButton("Giải mã", new Size(80, 28), Theme.AccentBlue);
+            btnDecodeIc.Font = smBtn;
+            btnDecodeIc.Dock = DockStyle.Fill;
+            btnDecodeIc.Margin = new Padding(0, 2, 0, 2);
+            btnDecodeIc.Click += OnDecodeIcMarkingClick;
+            icRow.Controls.Add(_txtIcMarking, 0, 0);
+            icRow.Controls.Add(_cmbIcChipCount, 1, 0);
+            icRow.Controls.Add(_cmbIcForm, 2, 0);
+            icRow.Controls.Add(btnDecodeIc, 3, 0);
+
+            _cmbDonorPreset = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Theme.SidebarBg, ForeColor = Theme.TextPrimary, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 8.6f), Margin = new Padding(0, 3, 0, 3) };
+            var presets = DonorSpdGenerator.GetPresets();
+            for (int i = 0; i < presets.Count; i++) _cmbDonorPreset.Items.Add(presets[i]);
+            if (_cmbDonorPreset.Items.Count > 5) _cmbDonorPreset.SelectedIndex = 5; // DDR4-3200 8GB 1Rx8
+
+            var fSynth = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Padding = new Padding(0, 2, 0, 2) };
+            fSynth.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36f));
+            fSynth.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30f));
+            fSynth.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 34f));
+            var btnGenPreset = CreateActionButton("🧬 Sinh Preset", new Size(80, 32), Color.FromArgb(15, 118, 110));
+            btnGenPreset.Dock = DockStyle.Fill; btnGenPreset.Margin = new Padding(0, 1, 4, 1);
+            btnGenPreset.Click += OnGenerateDonorPresetClick;
+            var btnSaveDonor = CreateActionButton("💾 Lưu .bin", new Size(80, 32), Color.FromArgb(51, 65, 85));
+            btnSaveDonor.Dock = DockStyle.Fill; btnSaveDonor.Margin = new Padding(0, 1, 4, 1);
+            btnSaveDonor.Click += OnSaveDonorBinClick;
+            var btnOpenInLab = CreateActionButton("↗ Tới SPD Lab", new Size(80, 32), Color.FromArgb(79, 70, 229));
+            btnOpenInLab.Dock = DockStyle.Fill; btnOpenInLab.Margin = new Padding(0, 1, 0, 1);
+            btnOpenInLab.Click += (s, e) => SwitchWorkspace(3, 0);
+            fSynth.Controls.Add(btnGenPreset, 0, 0);
+            fSynth.Controls.Add(btnSaveDonor, 1, 0);
+            fSynth.Controls.Add(btnOpenInLab, 2, 0);
+
+            _txtDonorSummary = new TextBox
+            {
+                Dock = DockStyle.Fill,
+                Multiline = true,
+                ReadOnly = true,
+                ScrollBars = ScrollBars.Vertical,
+                BackColor = Theme.SidebarBg,
+                ForeColor = Color.FromArgb(167, 243, 208),
+                Font = new Font("Consolas", 8.8f),
+                BorderStyle = BorderStyle.FixedSingle,
+                Margin = new Padding(0, 6, 0, 0),
+                Text = "HƯỚNG DẪN CỨU RAM KHÔNG LÊN HÌNH (NO-POST):\r\n1. Thanh mất nguồn/chạm tụ -> bấm các nút 'Đo VOM DDR3/DDR4/DDR5' bên phải.\r\n2. Thanh hỏng bảng SPD (lỗi RGB / trắng FF / sai CRC):\r\n   - Có thanh đang chạy: cắm kèm thanh sống A2 + thanh lỗi B2 -> chọn Target 'SMBus' -> Quét & Đọc.\r\n   - Dùng mạch rời: kẹp CH341A (24C02/EE1004) hoặc Arduino SPD-RW -> Đọc / Nạp.\r\n   - Mất trắng file gốc: gõ chữ trên chip nhớ (VD: K4A8G085WC-BCTD, H5CG48AGBDX018) -> bấm 'Giải mã' hoặc chọn Preset bên trên để sinh file SPD JEDEC chuẩn!"
+            };
+
+            leftGrid.Controls.Add(lblDonor, 0, 0);
+            leftGrid.Controls.Add(icRow, 0, 1);
+            leftGrid.Controls.Add(_cmbDonorPreset, 0, 2);
+            leftGrid.Controls.Add(fSynth, 0, 3);
+            leftGrid.Controls.Add(_txtDonorSummary, 0, 4);
+            leftCard.Controls.Add(leftGrid);
+            mid.Controls.Add(leftCard, 0, 0);
+
+            var rightCard = new RoundedCard { Dock = DockStyle.Fill, Margin = new Padding(4, 0, 0, 0) };
+            var rightGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+            rightGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            rightGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 38f));
+            rightGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+
+            var fGuide = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1 };
+            fGuide.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.3f));
+            fGuide.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.3f));
+            fGuide.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.4f));
+            var btnVomD3 = CreateActionButton("VOM DDR3", new Size(80, 30), Color.FromArgb(51, 65, 85));
+            btnVomD3.Font = smBtn; btnVomD3.Dock = DockStyle.Fill; btnVomD3.Margin = new Padding(0, 1, 4, 1);
+            btnVomD3.Click += (s, e) => { _txtRescueConsole.Text = DonorSpdGenerator.GetNoPostDiagnosticGuide("DDR3"); };
+            var btnVomD4 = CreateActionButton("VOM DDR4", new Size(80, 30), Color.FromArgb(30, 58, 138));
+            btnVomD4.Font = smBtn; btnVomD4.Dock = DockStyle.Fill; btnVomD4.Margin = new Padding(0, 1, 4, 1);
+            btnVomD4.Click += (s, e) => { _txtRescueConsole.Text = DonorSpdGenerator.GetNoPostDiagnosticGuide("DDR4"); };
+            var btnVomD5 = CreateActionButton("VOM DDR5", new Size(80, 30), Color.FromArgb(146, 64, 14));
+            btnVomD5.Font = smBtn; btnVomD5.Dock = DockStyle.Fill; btnVomD5.Margin = new Padding(0, 1, 0, 1);
+            btnVomD5.Click += (s, e) => { _txtRescueConsole.Text = DonorSpdGenerator.GetNoPostDiagnosticGuide("DDR5"); };
+            fGuide.Controls.Add(btnVomD3, 0, 0);
+            fGuide.Controls.Add(btnVomD4, 1, 0);
+            fGuide.Controls.Add(btnVomD5, 2, 0);
+
+            _txtRescueConsole = new TextBox
+            {
+                Dock = DockStyle.Fill,
+                Multiline = true,
+                ReadOnly = true,
+                ScrollBars = ScrollBars.Vertical,
+                BackColor = Theme.SidebarBg,
+                ForeColor = Color.FromArgb(186, 230, 253),
+                Font = new Font("Consolas", 8.7f),
+                BorderStyle = BorderStyle.FixedSingle,
+                Text = DonorSpdGenerator.GetNoPostDiagnosticGuide("DDR4") + "\r\n\r\n" + SpdHardwareBridge.GetStatusSummary()
+            };
+
+            rightGrid.Controls.Add(fGuide, 0, 0);
+            rightGrid.Controls.Add(_txtRescueConsole, 0, 1);
+            rightCard.Controls.Add(rightGrid);
+            mid.Controls.Add(rightCard, 1, 0);
+            root.Controls.Add(mid, 0, 1);
+
+            RefreshProgrammerTargets();
+            return root;
+        }
+
+        private void RefreshProgrammerTargets()
+        {
+            if (_cmbProgTarget == null) return;
+            var targets = SpdHardwareBridge.DiscoverTargets();
+            _cmbProgTarget.Items.Clear();
+            int bestIdx = 0;
+            for (int i = 0; i < targets.Count; i++)
+            {
+                _cmbProgTarget.Items.Add(targets[i]);
+                if (targets[i].IsAvailable && bestIdx == 0) bestIdx = i;
+            }
+            if (_cmbProgTarget.Items.Count > 0)
+                _cmbProgTarget.SelectedIndex = bestIdx;
+        }
+
+        private byte GetSelectedProgAddress()
+        {
+            int idx = _cmbProgAddr != null && _cmbProgAddr.SelectedIndex >= 0 ? _cmbProgAddr.SelectedIndex : 0;
+            return (byte)(0x50 + Math.Min(7, idx));
+        }
+
+        private int GetSelectedProgSizeBytes()
+        {
+            if (_cmbProgSize == null) return 512;
+            if (_cmbProgSize.SelectedIndex == 1) return 256;
+            if (_cmbProgSize.SelectedIndex == 2) return 1024;
+            return 512;
+        }
+
+        private void AppendRescueLog(string text)
+        {
+            if (_txtRescueConsole == null) return;
+            SafeUi(() =>
+            {
+                _txtRescueConsole.Text = string.Format("[{0:HH:mm:ss}] {1}\r\n\r\n{2}", DateTime.Now, text, _txtRescueConsole.Text);
+            });
+        }
+
+        private void OnProgScanClick(object sender, EventArgs e)
+        {
+            RefreshProgrammerTargets();
+            var target = _cmbProgTarget.SelectedItem as SpdBridgeTarget;
+            var res = SpdHardwareBridge.ScanAddresses(target);
+            if (res.FoundAddresses.Count > 0)
+            {
+                int idx = res.FoundAddresses[0] - 0x50;
+                if (idx >= 0 && idx < _cmbProgAddr.Items.Count) _cmbProgAddr.SelectedIndex = idx;
+            }
+            AppendRescueLog(res.Message + "\r\nTrạng thái công cụ: " + SpdHardwareBridge.GetStatusSummary());
+        }
+
+        private void OnProgReadClick(object sender, EventArgs e)
+        {
+            var target = _cmbProgTarget.SelectedItem as SpdBridgeTarget;
+            byte addr = GetSelectedProgAddress();
+            int sizeHint = GetSelectedProgSizeBytes();
+            bool ddr5Safe = _chkDdr5Adapter != null && _chkDdr5Adapter.Checked;
+
+            var res = SpdHardwareBridge.ReadSpd(target, addr, sizeHint, ddr5Safe);
+            AppendRescueLog(res.Message);
+            if (res.Success && res.Data != null)
+            {
+                _generatedDonorSpd = res.Data;
+                var dec = SpdAnalyzer.DecodeBytes(res.Data, string.Format("Doc_{0}_0x{1:X2}.bin", target != null ? target.CliArg : "HW", addr));
+                RenderSpdDecodeResult(dec);
+                _txtDonorSummary.Text = string.Format(
+                    "ĐÃ ĐỌC TỪ MẠCH NẠP @ 0x{0:X2} ({1} byte):\r\nĐời: {2} ({3}) | Hãng: {4} | Die: {5}\r\nCấu trúc: {6}\r\nTiming: {7}\r\nCRC-16: {8}\r\nBackup: {9}",
+                    addr, res.Data.Length, dec.DramGeneration, dec.ModuleType, dec.ModuleManufacturer, dec.DieManufacturer,
+                    dec.GeometrySummary, dec.TimingSummary, dec.CrcSummaryText, res.BackupPath);
+            }
+            else
+            {
+                MessageBox.Show(res.Message, "Đọc SPD phần cứng", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        private void OnProgClearRswpClick(object sender, EventArgs e)
+        {
+            var target = _cmbProgTarget.SelectedItem as SpdBridgeTarget;
+            byte addr = GetSelectedProgAddress();
+            var res = SpdHardwareBridge.ClearRswp(target, addr);
+            AppendRescueLog("Xóa RSWP @ 0x" + addr.ToString("X2") + ": " + res.Message);
+            MessageBox.Show(res.Message, "Xóa khóa ghi RSWP", MessageBoxButtons.OK, res.Success ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+        }
+
+        private void OnProgWriteClick(object sender, EventArgs e)
+        {
+            byte[] payload = _generatedDonorSpd;
+            if ((payload == null || payload.Length < 128) && _currentSpdDump != null && _currentSpdDump.RawBytes != null)
+                payload = _currentSpdDump.RawBytes;
+            if (payload == null || payload.Length < 128)
+            {
+                MessageBox.Show("Chưa có file Firmware SPD nào để nạp! Hãy mở file .bin bên SPD Lab hoặc bấm 'Giải mã' / 'Sinh FW Preset' trước.", "Nạp Firmware SPD", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            var target = _cmbProgTarget.SelectedItem as SpdBridgeTarget;
+            byte addr = GetSelectedProgAddress();
+            var dec = SpdAnalyzer.DecodeBytes(payload, "Payload_To_Flash.bin");
+            if (MessageBox.Show(string.Format(
+                "Xác nhận nạp {0} byte SPD ({1} · {2}) vào {3} @ 0x{4:X2}?\r\n\r\nApp sẽ tự động sao lưu EEPROM cũ vào thư mục spd_backups trước khi ghi và kiểm tra khớp từng byte sau khi nạp.",
+                payload.Length, dec.DramGeneration, dec.GeometrySummary, target != null ? target.DisplayName : "?", addr),
+                "Xác nhận nạp SPD", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                return;
+
+            bool ddr5Safe = _chkDdr5Adapter != null && _chkDdr5Adapter.Checked;
+            var res = SpdHardwareBridge.WriteSpd(target, addr, payload, ddr5Safe, AppendRescueLog);
+            AppendRescueLog(res.Message);
+            MessageBox.Show(res.Message, "Kết quả nạp Firmware SPD", MessageBoxButtons.OK, res.Success ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+        }
+
+        private async void OnInstallSpdRwClick(object sender, EventArgs e)
+        {
+            string msg = await SpdHardwareBridge.InstallSpdRwEngineAsync(p => AppendRescueLog(p));
+            RefreshProgrammerTargets();
+            AppendRescueLog(msg);
+            MessageBox.Show(msg, "SPD-Reader-Writer Engine", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void OnExportArduinoInoClick(object sender, EventArgs e)
+        {
+            using (var fbd = new FolderBrowserDialog { Description = "Chọn thư mục lưu code nạp Arduino (.ino) cho mạch SPD-Reader-Writer" })
+            {
+                if (fbd.ShowDialog() != DialogResult.OK) return;
+                string msg = SpdHardwareBridge.ExportArduinoFirmware(fbd.SelectedPath);
+                AppendRescueLog(msg);
+                MessageBox.Show(msg, "Mã nguồn Arduino SPD-Reader-Writer", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+
+        private void OnDecodeIcMarkingClick(object sender, EventArgs e)
+        {
+            int chips = _cmbIcChipCount.SelectedIndex == 1 ? 16 : (_cmbIcChipCount.SelectedIndex == 2 ? 4 : 8);
+            bool isSo = _cmbIcForm.SelectedIndex == 1;
+            var ic = DonorSpdGenerator.DecodeIcMarking(_txtIcMarking.Text, chips, isSo);
+            if (!ic.Recognized)
+            {
+                _txtDonorSummary.ForeColor = Theme.AccentAmber;
+                _txtDonorSummary.Text = ic.SummaryText;
+                return;
+            }
+
+            var spec = DonorSpdGenerator.ToDonorSpec(ic, ic.DieManufacturer);
+            ApplyGeneratedDonorSpec(spec, "IC_" + ic.RawMarking + ".bin", ic.SummaryText);
+        }
+
+        private void OnGenerateDonorPresetClick(object sender, EventArgs e)
+        {
+            var spec = _cmbDonorPreset.SelectedItem as DonorSpdSpec;
+            if (spec == null) return;
+            ApplyGeneratedDonorSpec(spec, spec.PresetId + ".bin", "Preset: " + spec.DisplayName);
+        }
+
+        private void ApplyGeneratedDonorSpec(DonorSpdSpec spec, string fileName, string headerNote)
+        {
+            byte[] spd = DonorSpdGenerator.BuildJedecSpd(spec);
+            _generatedDonorSpd = spd;
+            var dec = SpdAnalyzer.DecodeBytes(spd, fileName);
+            RenderSpdDecodeResult(dec);
+            if (_cmbProgSize != null)
+                _cmbProgSize.SelectedIndex = dec.DramGeneration == "DDR3" ? 1 : (dec.DramGeneration == "DDR5" ? 2 : 0);
+
+            _txtDonorSummary.ForeColor = dec.AllCrcValid ? Color.FromArgb(167, 243, 208) : Theme.AccentAmber;
+            _txtDonorSummary.Text = string.Format(
+                "✓ ĐÃ TỔNG HỢP DONOR FW CHUẨN JEDEC ({0} byte)\r\n{1}\r\n• Cấu trúc: {2}\r\n• Timing: {3}\r\n• Điện áp: {4} | Die: {5}\r\n• CRC-16: {6}\r\n-> Đã đồng bộ sang tab 'SPD / FW Lab (.bin)' & sẵn sàng bấm '⚡ Nạp FW' hoặc '💾 Lưu file .bin'.",
+                spd.Length, headerNote, dec.GeometrySummary, dec.TimingSummary, dec.VoltageText, dec.DieManufacturer, dec.CrcSummaryText);
+        }
+
+        private void OnSaveDonorBinClick(object sender, EventArgs e)
+        {
+            if (_generatedDonorSpd == null || _generatedDonorSpd.Length < 128)
+            {
+                MessageBox.Show("Hãy bấm 'Giải mã' hoặc 'Sinh FW Preset' trước khi lưu file.", "Donor SPD", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            using (var sfd = new SaveFileDialog
+            {
+                Title = "Lưu file Firmware SPD cứu hộ (.bin)",
+                Filter = "SPD Binary (*.bin)|*.bin",
+                FileName = (_currentSpdDump != null && !string.IsNullOrEmpty(_currentSpdDump.FileName)) ? _currentSpdDump.FileName : "Donor_SPD_JEDEC.bin"
+            })
+            {
+                if (sfd.ShowDialog() == DialogResult.OK)
+                {
+                    File.WriteAllBytes(sfd.FileName, _generatedDonorSpd);
+                    AppendRescueLog("Đã xuất Donor SPD (.bin) tại: " + sfd.FileName);
+                    MessageBox.Show("Đã lưu file SPD chuẩn CRC-16 tại:\n" + sfd.FileName, "Donor SPD Generator", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            }
+        }
+
+        public void CaptureWs3Screenshots(string outDir)
+        {
+            Directory.CreateDirectory(outDir);
+            StartPosition = FormStartPosition.Manual;
+            Location = new Point(-3200, 0);
+            Show();
+            OnDecodeIcMarkingClick(this, EventArgs.Empty);
+            SwitchWorkspace(3, 0);
+            Application.DoEvents();
+            using (var bmp0 = new Bitmap(Width, Height))
+            {
+                DrawToBitmap(bmp0, new Rectangle(0, 0, Width, Height));
+                bmp0.Save(Path.Combine(outDir, "v27_ws3_spd_lab.png"), System.Drawing.Imaging.ImageFormat.Png);
+            }
+            SwitchWorkspace(3, 1);
+            Application.DoEvents();
+            using (var bmp1 = new Bitmap(Width, Height))
+            {
+                DrawToBitmap(bmp1, new Rectangle(0, 0, Width, Height));
+                bmp1.Save(Path.Combine(outDir, "v27_ws3_dead_ram.png"), System.Drawing.Imaging.ImageFormat.Png);
+            }
+            Close();
         }
     }
 }

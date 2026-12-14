@@ -577,7 +577,7 @@ export async function handle(req, env, page) {
 
   if (req.method === 'GET' && path === '/v1/config') {
     return Response.json(
-      { latest_version: '2.6.0', notice: '', telemetry_enabled: true },
+      { latest_version: '2.7.0', notice: '', telemetry_enabled: true },
       { headers: HEADERS }
     );
   }
